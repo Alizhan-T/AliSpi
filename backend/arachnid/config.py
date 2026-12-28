@@ -1,0 +1,91 @@
+"""Runtime and environment configuration (Zero-Key + BYOK Open-Source ready)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field
+
+# Load .env from repo root if present
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(_REPO_ROOT / ".env", override=False)
+
+ProviderKind = Literal["none", "gemini", "openai", "ollama"]
+
+
+class RuntimeConfig(BaseModel):
+    """Mutable runtime configuration supporting zero-key mode and BYOK providers."""
+
+    host: str = Field(default_factory=lambda: os.getenv("ARACHNID_HOST", "127.0.0.1"))
+    port: int = Field(default_factory=lambda: int(os.getenv("ARACHNID_PORT", "8765")))
+
+    # Optional BYOK LLM credentials (leave empty for free zero-key mode)
+    gemini_api_key: str = Field(default_factory=lambda: os.getenv("GEMINI_API_KEY", "").strip())
+    gemini_model: str = Field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip())
+
+    openai_api_key: str = Field(default_factory=lambda: os.getenv("OPENAI_API_KEY", "").strip())
+    openai_base_url: str = Field(
+        default_factory=lambda: os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
+    )
+    openai_model: str = Field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip())
+
+    ollama_url: str = Field(default_factory=lambda: os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").strip().rstrip("/"))
+    ollama_model: str = Field(default_factory=lambda: os.getenv("OLLAMA_MODEL", "").strip())
+
+    # Optional search enhancers
+    github_token: str = Field(default_factory=lambda: os.getenv("GITHUB_TOKEN", "").strip())
+    searxng_url: str = Field(default_factory=lambda: os.getenv("SEARXNG_URL", "").strip().rstrip("/"))
+    tavily_api_key: str = Field(default_factory=lambda: os.getenv("TAVILY_API_KEY", "").strip())
+
+    # Crawl defaults
+    default_target_lang: Literal["ru", "en"] = "ru"
+    default_languages: list[str] = Field(default_factory=lambda: ["EN", "ZH", "JA", "DE", "KO", "RU"])
+    http_timeout: float = 8.0
+
+    @property
+    def active_llm_provider(self) -> ProviderKind:
+        if self.gemini_api_key:
+            return "gemini"
+        if self.openai_api_key:
+            return "openai"
+        if self.ollama_model:
+            return "ollama"
+        return "none"
+
+    def public_status(self) -> dict:
+        """Safe status payload without leaking secrets."""
+        return {
+            "llm_provider": self.active_llm_provider,
+            "gemini_configured": bool(self.gemini_api_key),
+            "gemini_model": self.gemini_model,
+            "openai_configured": bool(self.openai_api_key),
+            "openai_base_url": self.openai_base_url,
+            "openai_model": self.openai_model,
+            "ollama_configured": bool(self.ollama_model),
+            "ollama_url": self.ollama_url,
+            "ollama_model": self.ollama_model,
+            "github_token_configured": bool(self.github_token),
+            "searxng_configured": bool(self.searxng_url),
+            "tavily_configured": bool(self.tavily_api_key),
+            "default_target_lang": self.default_target_lang,
+            "default_languages": self.default_languages,
+        }
+
+
+class ConfigUpdateRequest(BaseModel):
+    gemini_api_key: str | None = None
+    gemini_model: str | None = None
+    openai_api_key: str | None = None
+    openai_base_url: str | None = None
+    openai_model: str | None = None
+    ollama_url: str | None = None
+    ollama_model: str | None = None
+    github_token: str | None = None
+    searxng_url: str | None = None
+    tavily_api_key: str | None = None
+
+
+config = RuntimeConfig()
