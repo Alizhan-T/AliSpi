@@ -118,7 +118,7 @@ async def _search_searxng(
     try:
         resp = await client.get(
             f"{base_url}/search",
-            params={"q": query, "format": "json", "language": lang.lower()},
+            params={"q": query, "format": "json", "language": lang.lower(), "safesearch": 2},
             timeout=6.0,
         )
         if resp.status_code != 200:
@@ -195,7 +195,7 @@ async def _search_ddg_html(
     try:
         resp = await client.post(
             "https://html.duckduckgo.com/html/",
-            data={"q": query, "kl": DDG_REGIONS.get(lang, "us-en")},
+            data={"q": query, "kl": DDG_REGIONS.get(lang, "us-en"), "kp": "1"},
             headers={
                 "User-Agent": (
                     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "

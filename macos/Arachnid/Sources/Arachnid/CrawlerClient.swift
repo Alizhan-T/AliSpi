@@ -256,7 +256,12 @@ final class CrawlerClient: ObservableObject {
         case "error":
             isCrawling = false
             let msg = dict["message"] as? String ?? "Unknown error"
-            statusMessage = "Ошибка: \(msg)"
+            let code = dict["code"] as? String ?? ""
+            if code == "safety_blocked" {
+                summary = msg
+                spiderEngine?.recallToNest()
+            }
+            statusMessage = msg
             pushLog("! \(msg)")
 
         default:

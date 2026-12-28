@@ -92,6 +92,16 @@ Supported providers (all optional):
 
 ---
 
+## Safety & Responsible Use
+
+Arachnid is built for **constructive learning, engineering, and research**:
+- **Strict SafeSearch** is enforced on web search connectors (`kp=1` on DuckDuckGo, `safesearch=2` on SearXNG).
+- **Pre-crawl query guardrails & domain filtering** (`backend/arachnid/safety.py`) block harmful, illegal, darknet (`.onion`/`.i2p`), and adult/NSFW queries and domains before crawling.
+- You can extend the domain blocklist via `BLOCKED_DOMAINS` in `.env`.
+- Everything runs locally on `127.0.0.1` — your queries, screen, and optional BYOK API keys stay on your machine.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

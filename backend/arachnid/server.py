@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
@@ -11,6 +11,7 @@ from . import __version__
 from .config import ConfigUpdateRequest, config
 from .engine import CrawlEngine
 from .models import CrawlRequest, CrawlResponse
+from .safety import check_query_safety
 
 app = FastAPI(
     title="Arachnid Multilingual Crawler API",
@@ -60,6 +61,9 @@ async def update_config(payload: ConfigUpdateRequest) -> dict:
 
 @app.post("/api/crawl", response_model=CrawlResponse)
 async def crawl_rest(req: CrawlRequest) -> CrawlResponse:
+    verdict = check_query_safety(req.query)
+    if not verdict.allowed:
+        raise HTTPException(status_code=400, detail=verdict.message(req.target_lang))
     engine = CrawlEngine(config)
     return await engine.run(req)
 

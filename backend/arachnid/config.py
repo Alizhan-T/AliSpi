@@ -40,10 +40,18 @@ class RuntimeConfig(BaseModel):
     searxng_url: str = Field(default_factory=lambda: os.getenv("SEARXNG_URL", "").strip().rstrip("/"))
     tavily_api_key: str = Field(default_factory=lambda: os.getenv("TAVILY_API_KEY", "").strip())
 
-    # Crawl defaults
+    # Crawl defaults & safety
     default_target_lang: Literal["ru", "en"] = "ru"
     default_languages: list[str] = Field(default_factory=lambda: ["EN", "ZH", "JA", "DE", "KO", "RU"])
     http_timeout: float = 8.0
+    safe_search: bool = True
+    blocked_domains: list[str] = Field(
+        default_factory=lambda: [
+            d.strip().lower()
+            for d in os.getenv("BLOCKED_DOMAINS", "").split(",")
+            if d.strip()
+        ]
+    )
 
     @property
     def active_llm_provider(self) -> ProviderKind:
@@ -72,6 +80,7 @@ class RuntimeConfig(BaseModel):
             "tavily_configured": bool(self.tavily_api_key),
             "default_target_lang": self.default_target_lang,
             "default_languages": self.default_languages,
+            "safe_search": self.safe_search,
         }
 
 

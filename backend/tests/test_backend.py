@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from arachnid.config import RuntimeConfig
 from arachnid.engine import CrawlEngine
 from arachnid.models import CrawlRequest, CrawlResult, RawCandidate
+from arachnid.safety import check_query_safety, is_safe_candidate
 from arachnid.server import app
 from arachnid.sources.video import _extract_yt_initial_data, _fmt_time, _walk_video_renderers
 from arachnid.sources.web import _unwrap_ddg_url
@@ -164,3 +165,46 @@ def test_websocket_crawl_stream_with_mocked_connectors(monkeypatch) -> None:
     assert event_names.count("node_captured") == 3
     assert "summary_ready" in event_names
     assert event_names[-1] == "crawl_complete"
+
+
+def test_safety_guard_blocks_harmful_and_allows_benign() -> None:
+    # Benign developer & science queries must pass without false positives
+    for ok_q in [
+        "Swift Metal compute shader",
+        "Linux kill zombie process command",
+        "Python cybersecurity defense best practices",
+        "AI drug discovery research paper",
+        "hackathon project ideas 2026",
+    ]:
+        assert check_query_safety(ok_q).allowed, f"Unexpectedly blocked: {ok_q}"
+
+    # Clearly harmful / NSFW / darknet queries must be blocked
+    for bad_q in [
+        "how to make a bomb at home",
+        "купить закладки телеграмм",
+        "pornhub free videos",
+        "ransomware builder download",
+    ]:
+        verdict = check_query_safety(bad_q)
+        assert not verdict.allowed, f"Failed to block: {bad_q}"
+        assert verdict.message("ru")
+        assert verdict.message("en")
+
+
+def test_safety_url_and_api_enforcement() -> None:
+    assert not is_safe_candidate("http://hiddenservice1234.onion/market", "Market", "desc")
+    assert not is_safe_candidate("https://www.pornhub.com/view_video", "Video", "desc")
+    assert not is_safe_candidate("https://custom-bad.example/page", "Page", "desc", extra_blocked_domains={"custom-bad.example"})
+    assert is_safe_candidate("https://github.com/Alizhan-T/crawler", "crawler", "Multilingual crawler")
+
+    client = TestClient(app)
+    rest_resp = client.post("/api/crawl", json={"query": "pornhub videos", "target_lang": "ru"})
+    assert rest_resp.status_code == 400
+    assert "SafeSearch" in rest_resp.json()["detail"]
+
+    with client.websocket_connect("/ws/crawl") as ws:
+        ws.send_json({"action": "crawl", "query": "how to make a bomb", "target_lang": "en"})
+        msg = ws.receive_json()
+        assert msg["event"] == "error"
+        assert msg["code"] == "safety_blocked"
+

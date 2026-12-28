@@ -11,6 +11,7 @@ import httpx
 
 from .config import RuntimeConfig
 from .models import CrawlRequest, CrawlResponse, CrawlResult, RawCandidate
+from .safety import check_query_safety, is_safe_candidate
 from .sources.fetcher import fetch_page_excerpt
 from .sources.github import enrich_github_readme, search_github
 from .sources.video import enrich_youtube_transcript, search_youtube
@@ -33,6 +34,21 @@ class CrawlEngine:
     async def run(self, req: CrawlRequest, emit: EventEmitter | None = None) -> CrawlResponse:
         send = emit or _noop_emit
         started = time.perf_counter()
+
+        # 0. Enforce content safety before opening portal or touching external networks
+        verdict = check_query_safety(req.query)
+        if not verdict.allowed:
+            msg = verdict.message(req.target_lang)
+            await send({"event": "error", "code": "safety_blocked", "message": msg})
+            return CrawlResponse(
+                query=req.query,
+                target_lang=req.target_lang,
+                expanded_queries={},
+                summary=msg,
+                llm_provider=self.cfg.active_llm_provider,
+                elapsed_seconds=round(time.perf_counter() - started, 2),
+                results=[],
+            )
 
         await send({
             "event": "portal_open",
@@ -73,7 +89,8 @@ class CrawlEngine:
 
             batches = await asyncio.gather(*discovery_tasks, return_exceptions=True)
 
-            # Interleave discovered types so the spider hunts a rich mix right away
+            # Interleave discovered types and filter out any unsafe URLs/domains
+            extra_blocked = set(self.cfg.blocked_domains)
             valid_batches = [b for b in batches if isinstance(b, list) and b]
             candidates: list[RawCandidate] = []
             seen_urls: set[str] = set()
@@ -83,7 +100,9 @@ class CrawlEngine:
                 for batch in valid_batches:
                     if idx < len(batch):
                         c = batch[idx]
-                        if c.url not in seen_urls:
+                        if c.url not in seen_urls and is_safe_candidate(
+                            c.url, c.title, c.snippet, extra_blocked_domains=extra_blocked
+                        ):
                             seen_urls.add(c.url)
                             candidates.append(c)
                         progressed = True
