@@ -100,6 +100,10 @@ Arachnid is built for **constructive learning, engineering, and research**:
 - You can extend the domain blocklist via `BLOCKED_DOMAINS` in `.env`.
 - Everything runs locally on `127.0.0.1` — your queries, screen, and optional BYOK API keys stay on your machine.
 
+### Disclaimer
+
+Arachnid is an open-source local research client provided **"AS IS"** under the MIT License without warranty of any kind. The author does **not** host, store, mirror, or control any third-party websites, videos, repositories, or external search results displayed by the application. Users are solely responsible for how they use this software and for complying with all applicable laws and third-party Terms of Service. Please report security issues or abusive domains via [SECURITY.md](SECURITY.md).
+
 ---
 
 ## License
