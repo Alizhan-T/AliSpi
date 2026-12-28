@@ -11,7 +11,7 @@ struct LegConfig {
     let restSide: CGFloat
     let l1: CGFloat
     let l2: CGFloat
-    let group: Int          // alternating tetrapod gait group (0 or 1)
+    let group: Int
 }
 
 struct SpiderLeg {
@@ -48,15 +48,16 @@ struct SpiderEntity {
     var bobPhase: CGFloat
     var legs: [SpiderLeg] = []
 
+    // Spindly, long-legged cyber-wireframe proportions (inspired by sleek minimalist wireframe spiders)
     static let legConfigs: [LegConfig] = [
-        LegConfig(side: -1, idx: 0, hipFwd:  6, hipSide: -6, restFwd:  24, restSide: -24, l1: 21, l2: 27, group: 0),
-        LegConfig(side:  1, idx: 0, hipFwd:  6, hipSide:  6, restFwd:  24, restSide:  24, l1: 21, l2: 27, group: 1),
-        LegConfig(side: -1, idx: 1, hipFwd:  2, hipSide: -7, restFwd:  10, restSide: -31, l1: 20, l2: 26, group: 1),
-        LegConfig(side:  1, idx: 1, hipFwd:  2, hipSide:  7, restFwd:  10, restSide:  31, l1: 20, l2: 26, group: 0),
-        LegConfig(side: -1, idx: 2, hipFwd: -2, hipSide: -7, restFwd:  -9, restSide: -30, l1: 20, l2: 26, group: 0),
-        LegConfig(side:  1, idx: 2, hipFwd: -2, hipSide:  7, restFwd:  -9, restSide:  30, l1: 20, l2: 26, group: 1),
-        LegConfig(side: -1, idx: 3, hipFwd: -6, hipSide: -6, restFwd: -24, restSide: -23, l1: 21, l2: 28, group: 1),
-        LegConfig(side:  1, idx: 3, hipFwd: -6, hipSide:  6, restFwd: -24, restSide:  23, l1: 21, l2: 28, group: 0),
+        LegConfig(side: -1, idx: 0, hipFwd:  5, hipSide: -4, restFwd:  32, restSide: -28, l1: 26, l2: 34, group: 0),
+        LegConfig(side:  1, idx: 0, hipFwd:  5, hipSide:  4, restFwd:  32, restSide:  28, l1: 26, l2: 34, group: 1),
+        LegConfig(side: -1, idx: 1, hipFwd:  2, hipSide: -5, restFwd:  12, restSide: -38, l1: 25, l2: 33, group: 1),
+        LegConfig(side:  1, idx: 1, hipFwd:  2, hipSide:  5, restFwd:  12, restSide:  38, l1: 25, l2: 33, group: 0),
+        LegConfig(side: -1, idx: 2, hipFwd: -2, hipSide: -5, restFwd: -12, restSide: -36, l1: 25, l2: 33, group: 0),
+        LegConfig(side:  1, idx: 2, hipFwd: -2, hipSide:  5, restFwd: -12, restSide:  36, l1: 25, l2: 33, group: 1),
+        LegConfig(side: -1, idx: 3, hipFwd: -5, hipSide: -4, restFwd: -32, restSide: -27, l1: 27, l2: 36, group: 1),
+        LegConfig(side:  1, idx: 3, hipFwd: -5, hipSide:  4, restFwd: -32, restSide:  27, l1: 27, l2: 36, group: 0),
     ]
 
     init(id: Int, start: CGPoint, scale: CGFloat, accentColor: Color) {
@@ -64,7 +65,7 @@ struct SpiderEntity {
         self.pos = start
         self.scale = scale
         self.accentColor = accentColor
-        self.maxSpeed = scale >= 1.0 ? 480 : 540
+        self.maxSpeed = scale >= 1.0 ? 500 : 560
         self.bobPhase = CGFloat.random(in: 0...(2 * .pi))
         self.legs = Self.legConfigs.map { cfg in
             let p = Self.localToWorld(pos: start, angle: .pi / 2, fwd: cfg.restFwd * scale, side: cfg.restSide * scale)
@@ -110,6 +111,7 @@ struct WebNode: Identifiable {
     let source: String
     let url: String
     let title: String
+    let wave: Int
     var pos: CGPoint
     var state: WebNodeState = .pending
     var appearT: CGFloat = 0
@@ -144,12 +146,12 @@ final class SpiderEngine: ObservableObject {
     @Published var overlayEnabled: Bool = true
     @Published var swarmMode: Bool = false
     @Published var isActive: Bool = false
+    @Published var speedMultiplier: CGFloat = 1.0
 
-    // Screen-space (top-left origin) geometry synced to the floating HUD window
     var screenSize: CGSize = NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900)
-    var hudRect: CGRect = CGRect(x: 420, y: 120, width: 600, height: 180)
+    var hudRect: CGRect = CGRect(x: 260, y: 80, width: 920, height: 580)
     var portalPoint: CGPoint {
-        CGPoint(x: hudRect.midX, y: min(screenSize.height - 40, hudRect.maxY + 8))
+        CGPoint(x: hudRect.midX, y: min(screenSize.height - 36, hudRect.maxY + 8))
     }
 
     var spiders: [SpiderEntity] = []
@@ -165,7 +167,6 @@ final class SpiderEngine: ObservableObject {
 
     func updateHUDFrame(windowFrame: CGRect, screenFrame: CGRect) {
         screenSize = screenFrame.size
-        // Convert AppKit bottom-left coordinates into SwiftUI Canvas top-left coordinates
         let topLeftY = screenFrame.maxY - windowFrame.maxY
         let topLeftX = windowFrame.minX - screenFrame.minX
         hudRect = CGRect(x: topLeftX, y: topLeftY, width: windowFrame.width, height: windowFrame.height)
@@ -183,11 +184,11 @@ final class SpiderEngine: ObservableObject {
         let portal = portalPoint
         spiders.removeAll()
         if swarmMode {
-            spiders.append(SpiderEntity(id: 0, start: portal, scale: 1.0, accentColor: Color(red: 0.49, green: 0.52, blue: 0.99)))
-            spiders.append(SpiderEntity(id: 1, start: CGPoint(x: portal.x - 10, y: portal.y), scale: 0.82, accentColor: Color(red: 0.16, green: 0.85, blue: 0.58)))
-            spiders.append(SpiderEntity(id: 2, start: CGPoint(x: portal.x + 10, y: portal.y), scale: 0.82, accentColor: Color(red: 0.98, green: 0.65, blue: 0.2)))
+            spiders.append(SpiderEntity(id: 0, start: portal, scale: 0.96, accentColor: Color(red: 1.0, green: 0.18, blue: 0.48)))
+            spiders.append(SpiderEntity(id: 1, start: CGPoint(x: portal.x - 10, y: portal.y), scale: 0.78, accentColor: Color(red: 0.13, green: 0.85, blue: 0.95)))
+            spiders.append(SpiderEntity(id: 2, start: CGPoint(x: portal.x + 10, y: portal.y), scale: 0.78, accentColor: Color(red: 0.98, green: 0.76, blue: 0.15)))
         } else {
-            spiders.append(SpiderEntity(id: 0, start: portal, scale: 1.12, accentColor: Color(red: 0.49, green: 0.52, blue: 0.99)))
+            spiders.append(SpiderEntity(id: 0, start: portal, scale: 1.05, accentColor: Color(red: 1.0, green: 0.18, blue: 0.48)))
         }
 
         for i in spiders.indices {
@@ -196,8 +197,16 @@ final class SpiderEngine: ObservableObject {
             spiders[i].resetFeet()
         }
 
-        ripples.append(RippleWave(center: portal, radius: 14, alpha: 0.95, color: Color(red: 0.49, green: 0.52, blue: 0.99)))
-        ripples.append(RippleWave(center: portal, radius: 2, alpha: 0.75, color: Color(red: 0.16, green: 0.85, blue: 0.58)))
+        ripples.append(RippleWave(center: portal, radius: 14, alpha: 0.95, color: Color(red: 1.0, green: 0.18, blue: 0.48)))
+        ripples.append(RippleWave(center: portal, radius: 2, alpha: 0.8, color: Color(red: 0.13, green: 0.85, blue: 0.95)))
+    }
+
+    func triggerWavePulse() {
+        let portal = portalPoint
+        ripples.append(RippleWave(center: portal, radius: 12, alpha: 0.95, color: Color(red: 0.98, green: 0.76, blue: 0.15)))
+        for i in spiders.indices where spiders[i].mode == .patrol || spiders[i].mode == .returning {
+            spiders[i].mode = .hunting
+        }
     }
 
     func addDiscoveredNode(_ payload: DiscoveredNodePayload) {
@@ -212,12 +221,12 @@ final class SpiderEngine: ObservableObject {
             source: payload.source,
             url: payload.url,
             title: payload.title,
+            wave: payload.wave ?? 1,
             pos: pos
         )
         nodes.append(node)
         ripples.append(RippleWave(center: pos, radius: 8, alpha: 0.8, color: colorFor(payload.type)))
 
-        // Wake any spider waiting in patrol/returning
         for i in spiders.indices where spiders[i].mode == .patrol || spiders[i].mode == .returning {
             spiders[i].mode = .hunting
         }
@@ -233,7 +242,6 @@ final class SpiderEngine: ObservableObject {
     func markNodeCaptured(id: String) {
         guard let idx = nodes.firstIndex(where: { $0.id == id }) else { return }
         nodes[idx].backendDone = true
-        // If no spider is actively chewing it, capture immediately with silk pulse
         let chewedBySpider = spiders.contains(where: { $0.targetNodeId == id && $0.mode == .chewing })
         if !chewedBySpider && nodes[idx].state != .captured {
             finalizeNodeCapture(index: idx)
@@ -257,62 +265,51 @@ final class SpiderEngine: ObservableObject {
             lastTick = now
             return
         }
-        let dt = CGFloat(min(0.05, max(0.001, now - lastTick)))
+        let rawDt = CGFloat(min(0.05, max(0.001, now - lastTick)))
         lastTick = now
+        let dt = rawDt * speedMultiplier
 
         let portal = portalPoint
         let wantOpen: CGFloat = isActive ? 1.0 : (spiders.isEmpty ? 0.0 : 0.25)
-        nestOpen += (wantOpen - nestOpen) * min(1, dt * 4.5)
+        nestOpen += (wantOpen - nestOpen) * min(1, rawDt * 4.5)
 
-        // Pop-in animation for nodes
         for i in nodes.indices {
-            nodes[i].appearT = min(1, nodes[i].appearT + dt * 4.0)
+            nodes[i].appearT = min(1, nodes[i].appearT + rawDt * 4.2)
         }
 
-        // Global mouse location converted to top-left canvas coordinates
         let mouseAppKit = NSEvent.mouseLocation
         let screenFrame = NSScreen.main?.frame ?? CGRect(origin: .zero, size: screenSize)
         let mousePos = CGPoint(x: mouseAppKit.x - screenFrame.minX, y: screenFrame.maxY - mouseAppKit.y)
 
-        // Update each spider
         for i in spiders.indices {
             updateSpider(index: i, dt: dt, portal: portal, mousePos: mousePos)
         }
 
-        // Update ripples
         for i in ripples.indices.reversed() {
-            ripples[i].radius += dt * 150
-            ripples[i].alpha -= dt * 1.45
-            if ripples[i].alpha <= 0 {
-                ripples.remove(at: i)
-            }
+            ripples[i].radius += rawDt * 165
+            ripples[i].alpha -= rawDt * 1.45
+            if ripples[i].alpha <= 0 { ripples.remove(at: i) }
         }
 
-        // Update silk data packets
         for i in packets.indices.reversed() {
             packets[i].t += dt * 1.9
-            if packets[i].t >= 1 {
-                packets.remove(at: i)
-            }
+            if packets[i].t >= 1 { packets.remove(at: i) }
         }
 
-        // Update spark particles
         for i in particles.indices.reversed() {
-            particles[i].pos.x += particles[i].vel.x * dt
-            particles[i].pos.y += particles[i].vel.y * dt
+            particles[i].pos.x += particles[i].vel.x * rawDt
+            particles[i].pos.y += particles[i].vel.y * rawDt
             particles[i].vel.x *= 0.93
             particles[i].vel.y *= 0.93
-            particles[i].life -= dt
-            if particles[i].life <= 0 {
-                particles.remove(at: i)
-            }
+            particles[i].life -= rawDt
+            if particles[i].life <= 0 { particles.remove(at: i) }
         }
     }
 
     private func updateSpider(index i: Int, dt: CGFloat, portal: CGPoint, mousePos: CGPoint) {
         if spiders[i].mode == .hidden { return }
 
-        spiders[i].bobPhase += dt * (spiders[i].mode == .chewing ? 20 : 6.5)
+        spiders[i].bobPhase += dt * (spiders[i].mode == .chewing ? 22 : 6.5)
 
         var goal = spiders[i].pos
         var desiredSpeed: CGFloat = 0
@@ -322,11 +319,11 @@ final class SpiderEngine: ObservableObject {
             return
 
         case .emerging:
-            spiders[i].emergeProgress += dt * 2.5
-            let spread = CGFloat.pi / 2 + CGFloat(spiders[i].id - (swarmMode ? 1 : 0)) * 0.55
-            goal = CGPoint(x: portal.x + cos(spread) * 84, y: portal.y + sin(spread) * 84)
+            spiders[i].emergeProgress += dt * 2.6
+            let spread = CGFloat.pi / 2 + CGFloat(spiders[i].id - (swarmMode ? 1 : 0)) * 0.62
+            goal = CGPoint(x: portal.x + cos(spread) * 86, y: portal.y + sin(spread) * 86)
             desiredSpeed = spiders[i].maxSpeed * 0.85
-            if spiders[i].emergeProgress >= 1.0 || hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y) < 16 {
+            if spiders[i].emergeProgress >= 1.0 || hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y) < 18 {
                 spiders[i].mode = .hunting
             }
 
@@ -346,8 +343,8 @@ final class SpiderEngine: ObservableObject {
             if let idx = targetIdx {
                 goal = nodes[idx].pos
                 let dist = hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y)
-                desiredSpeed = dist > 55 ? spiders[i].maxSpeed : max(110, dist * 4.5)
-                if dist < 26 * spiders[i].scale {
+                desiredSpeed = dist > 55 ? spiders[i].maxSpeed : max(120, dist * 4.5)
+                if dist < 30 * spiders[i].scale {
                     spiders[i].mode = .chewing
                     spiders[i].chewTimer = 0
                     nodes[idx].state = .crawling
@@ -363,10 +360,10 @@ final class SpiderEngine: ObservableObject {
             if let tid = spiders[i].targetNodeId,
                let idx = nodes.firstIndex(where: { $0.id == tid }) {
                 let targetPos = nodes[idx].pos
-                let jitter = sin(spiders[i].chewTimer * 38) * 3.0
+                let jitter = sin(spiders[i].chewTimer * 36) * 2.5
                 goal = CGPoint(
-                    x: targetPos.x + cos(spiders[i].angle + .pi) * (14 * spiders[i].scale) + jitter,
-                    y: targetPos.y + sin(spiders[i].angle + .pi) * (14 * spiders[i].scale)
+                    x: targetPos.x + cos(spiders[i].angle + .pi) * (18 * spiders[i].scale) + jitter,
+                    y: targetPos.y + sin(spiders[i].angle + .pi) * (18 * spiders[i].scale)
                 )
                 desiredSpeed = 75
                 let toTarget = atan2(targetPos.y - spiders[i].pos.y, targetPos.x - spiders[i].pos.x)
@@ -375,16 +372,16 @@ final class SpiderEngine: ObservableObject {
                 if CGFloat.random(in: 0...1) < 0.55 {
                     let col = colorFor(nodes[idx].type)
                     particles.append(SparkParticle(
-                        pos: CGPoint(x: targetPos.x + CGFloat.random(in: -8...8), y: targetPos.y + CGFloat.random(in: -8...8)),
-                        vel: CGPoint(x: CGFloat.random(in: -110...110), y: CGFloat.random(in: -110...110)),
+                        pos: CGPoint(x: targetPos.x + CGFloat.random(in: -9...9), y: targetPos.y + CGFloat.random(in: -9...9)),
+                        vel: CGPoint(x: CGFloat.random(in: -115...115), y: CGFloat.random(in: -115...115)),
                         color: col,
                         life: 0.42,
                         maxLife: 0.42
                     ))
                 }
 
-                let minChew: CGFloat = swarmMode ? 0.48 : 0.62
-                if spiders[i].chewTimer >= minChew && (nodes[idx].backendDone || spiders[i].chewTimer >= 1.35) {
+                let minChew: CGFloat = swarmMode ? 0.44 : 0.58
+                if spiders[i].chewTimer >= minChew && (nodes[idx].backendDone || spiders[i].chewTimer >= 1.25) {
                     finalizeNodeCapture(index: idx)
                     spiders[i].targetNodeId = nil
                     spiders[i].mode = .hunting
@@ -394,8 +391,8 @@ final class SpiderEngine: ObservableObject {
             }
 
         case .returning:
-            let offsetAng: CGFloat = .pi / 2 + (spiders[i].id == 0 ? 0 : (spiders[i].id == 1 ? -0.65 : 0.65))
-            let distFromPortal: CGFloat = spiders[i].id == 0 ? 52 : 66
+            let offsetAng: CGFloat = .pi / 2 + (spiders[i].id == 0 ? 0 : (spiders[i].id == 1 ? -0.68 : 0.68))
+            let distFromPortal: CGFloat = spiders[i].id == 0 ? 54 : 68
             goal = CGPoint(x: portal.x + cos(offsetAng) * distFromPortal, y: portal.y + sin(offsetAng) * distFromPortal)
             let dist = hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y)
             desiredSpeed = dist > 20 ? spiders[i].maxSpeed * 0.85 : dist * 3.5
@@ -410,22 +407,19 @@ final class SpiderEngine: ObservableObject {
             if let _ = pickClosestUncapturedNode(from: spiders[i].pos) {
                 spiders[i].mode = .hunting
             } else {
-                // Track the real macOS cursor with glowing eyes while resting near portal
                 let toMouse = atan2(mousePos.y - spiders[i].pos.y, mousePos.x - spiders[i].pos.x)
                 spiders[i].angle += Self.angleDiff(spiders[i].angle, toMouse) * min(1, dt * 4.5)
-                // Gently follow if user drags the HUD portal window
-                let offsetAng: CGFloat = .pi / 2 + (spiders[i].id == 0 ? 0 : (spiders[i].id == 1 ? -0.65 : 0.65))
-                let distFromPortal: CGFloat = spiders[i].id == 0 ? 52 : 66
+                let offsetAng: CGFloat = .pi / 2 + (spiders[i].id == 0 ? 0 : (spiders[i].id == 1 ? -0.68 : 0.68))
+                let distFromPortal: CGFloat = spiders[i].id == 0 ? 54 : 68
                 let anchor = CGPoint(x: portal.x + cos(offsetAng) * distFromPortal, y: portal.y + sin(offsetAng) * distFromPortal)
                 let drift = hypot(anchor.x - spiders[i].pos.x, anchor.y - spiders[i].pos.y)
                 if drift > 28 {
                     goal = anchor
-                    desiredSpeed = min(spiders[i].maxSpeed * 0.7, drift * 3.2)
+                    desiredSpeed = min(spiders[i].maxSpeed * 0.72, drift * 3.2)
                 }
             }
         }
 
-        // Steering
         let dx = goal.x - spiders[i].pos.x
         let dy = goal.y - spiders[i].pos.y
         let dist = hypot(dx, dy)
@@ -447,12 +441,11 @@ final class SpiderEngine: ObservableObject {
             spiders[i].angle += Self.angleDiff(spiders[i].angle, moveAngle) * min(1, dt * 13)
         }
 
-        // Update 8 procedural IK legs
         let s = spiders[i].scale
         let speedNorm = min(1, max(0, speed / spiders[i].maxSpeed))
-        let lead = 12 * speedNorm * s
-        let stepThreshold = (14 + 9 * speedNorm) * s
-        let stepDur = 0.115 + (0.062 - 0.115) * speedNorm
+        let lead = 14 * speedNorm * s
+        let stepThreshold = (16 + 10 * speedNorm) * s
+        let stepDur = 0.115 + (0.058 - 0.115) * speedNorm
 
         var steppingByGroup = [0, 0]
         for leg in spiders[i].legs where leg.stepping {
@@ -476,7 +469,7 @@ final class SpiderEngine: ObservableObject {
                     let st = spiders[i].legs[li].startPos
                     let tg = spiders[i].legs[li].targetPos
                     spiders[i].legs[li].pos = CGPoint(x: st.x + (tg.x - st.x) * ease, y: st.y + (tg.y - st.y) * ease)
-                    spiders[i].legs[li].lift = sin(t * .pi) * 8 * s
+                    spiders[i].legs[li].lift = sin(t * .pi) * 9 * s
                 }
             } else {
                 let cur = spiders[i].legs[li].pos
@@ -533,52 +526,49 @@ final class SpiderEngine: ObservableObject {
     }
 
     private func pickScreenPointAroundHUD(index: Int) -> CGPoint {
-        // Place discovered internet nodes around the HUD (left, right, and lower rim of screen)
-        // so the spider crawls boldly across the user's real desktop windows without hiding behind the HUD!
-        let margin: CGFloat = 90
-        let paddedHUD = hudRect.insetBy(dx: -55, dy: -45)
+        let margin: CGFloat = 78
+        let paddedHUD = hudRect.insetBy(dx: -42, dy: -36)
 
-        for _ in 0..<24 {
+        for _ in 0..<28 {
             let zone = (index + Int.random(in: 0...2)) % 3
             var candidate: CGPoint
-            if zone == 0 && paddedHUD.minX > margin + 60 {
-                // Left side of screen
+            if zone == 0 && paddedHUD.minX > margin + 40 {
                 candidate = CGPoint(
-                    x: CGFloat.random(in: margin...(paddedHUD.minX - 24)),
-                    y: CGFloat.random(in: 110...(screenSize.height - 110))
+                    x: CGFloat.random(in: margin...(paddedHUD.minX - 16)),
+                    y: CGFloat.random(in: 95...(screenSize.height - 95))
                 )
-            } else if zone == 1 && (screenSize.width - paddedHUD.maxX) > margin + 60 {
-                // Right side of screen
+            } else if zone == 1 && (screenSize.width - paddedHUD.maxX) > margin + 40 {
                 candidate = CGPoint(
-                    x: CGFloat.random(in: (paddedHUD.maxX + 24)...(screenSize.width - margin)),
-                    y: CGFloat.random(in: 110...(screenSize.height - 110))
+                    x: CGFloat.random(in: (paddedHUD.maxX + 16)...(screenSize.width - margin)),
+                    y: CGFloat.random(in: 95...(screenSize.height - 95))
                 )
             } else {
-                // Bottom/outer arc around screen
+                let lowMin = min(screenSize.height - 95, max(100, paddedHUD.maxY + 34))
                 candidate = CGPoint(
                     x: CGFloat.random(in: margin...(screenSize.width - margin)),
-                    y: CGFloat.random(in: min(screenSize.height - 140, max(120, paddedHUD.maxY + 45))...(screenSize.height - 85))
+                    y: CGFloat.random(in: lowMin...(screenSize.height - 72))
                 )
             }
 
-            let tooClose = nodes.contains(where: { hypot($0.pos.x - candidate.x, $0.pos.y - candidate.y) < 105 })
+            let tooClose = nodes.contains(where: { hypot($0.pos.x - candidate.x, $0.pos.y - candidate.y) < 95 })
             if !paddedHUD.contains(candidate) && !tooClose {
                 return candidate
             }
         }
 
-        // Guaranteed fallback on left/right flank
         let onLeft = index % 2 == 0
-        let x = onLeft ? max(margin, hudRect.minX - 110) : min(screenSize.width - margin, hudRect.maxX + 110)
-        let y = min(max(130, 150 + CGFloat(index % 6) * 110), screenSize.height - 110)
+        let x = onLeft ? max(margin, hudRect.minX - 90) : min(screenSize.width - margin, hudRect.maxX + 90)
+        let y = min(max(115, 130 + CGFloat(index % 7) * 95), screenSize.height - 95)
         return CGPoint(x: x, y: y)
     }
 
     func colorFor(_ type: SourceType) -> Color {
         switch type {
-        case .github: return Color(red: 0.49, green: 0.52, blue: 0.99)
-        case .video:  return Color(red: 0.96, green: 0.34, blue: 0.36)
-        case .article: return Color(red: 0.16, green: 0.85, blue: 0.58)
+        case .github:  return Color(red: 0.54, green: 0.52, blue: 1.0)
+        case .video:   return Color(red: 1.0, green: 0.22, blue: 0.48)
+        case .forum:   return Color(red: 0.98, green: 0.72, blue: 0.16)
+        case .paper:   return Color(red: 0.13, green: 0.85, blue: 0.95)
+        case .article: return Color(red: 0.16, green: 0.86, blue: 0.56)
         }
     }
 

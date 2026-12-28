@@ -1,22 +1,25 @@
-"""Async multilingual crawl orchestrator streaming real-time events to clients."""
+"""Async multilingual crawl orchestrator v0.2: 5 source categories, 2-wave Deep Research, live highlights & Q&A."""
 
 from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from .config import RuntimeConfig
-from .models import CrawlRequest, CrawlResponse, CrawlResult, RawCandidate
+from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .safety import check_query_safety, is_safe_candidate
 from .sources.fetcher import fetch_page_excerpt
+from .sources.forums import search_forums
 from .sources.github import enrich_github_readme, search_github
+from .sources.papers import search_papers
 from .sources.video import enrich_youtube_transcript, search_youtube
 from .sources.web import search_web_multilingual
-from .translator import TranslatorSynthesizer
+from .translator import TranslatorSynthesizer, extract_highlights
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -25,8 +28,36 @@ async def _noop_emit(_event: dict[str, Any]) -> None:
     return None
 
 
+class SessionMemory:
+    """In-memory ring buffer storing recent crawl sessions for follow-up Ask Results Q&A."""
+
+    def __init__(self, max_sessions: int = 12) -> None:
+        self._max = max_sessions
+        self._sessions: dict[str, list[CrawlResult]] = {}
+        self._order: list[str] = []
+
+    def save(self, session_id: str, results: list[CrawlResult]) -> None:
+        self._sessions[session_id] = list(results)
+        if session_id in self._order:
+            self._order.remove(session_id)
+        self._order.append(session_id)
+        while len(self._order) > self._max:
+            oldest = self._order.pop(0)
+            self._sessions.pop(oldest, None)
+
+    def get(self, session_id: str = "") -> list[CrawlResult]:
+        if session_id and session_id in self._sessions:
+            return self._sessions[session_id]
+        if self._order:
+            return self._sessions.get(self._order[-1], [])
+        return []
+
+
+session_memory = SessionMemory()
+
+
 class CrawlEngine:
-    """Coordinates query fan-out, parallel discovery, deep extraction, translation, and synthesis."""
+    """Coordinates query fan-out, parallel multi-source discovery, Deep Research Wave-2, live highlights & synthesis."""
 
     def __init__(self, cfg: RuntimeConfig) -> None:
         self.cfg = cfg
@@ -34,27 +65,31 @@ class CrawlEngine:
     async def run(self, req: CrawlRequest, emit: EventEmitter | None = None) -> CrawlResponse:
         send = emit or _noop_emit
         started = time.perf_counter()
+        session_id = uuid.uuid4().hex[:10]
 
-        # 0. Enforce content safety before opening portal or touching external networks
         verdict = check_query_safety(req.query)
         if not verdict.allowed:
             msg = verdict.message(req.target_lang)
             await send({"event": "error", "code": "safety_blocked", "message": msg})
             return CrawlResponse(
+                session_id=session_id,
                 query=req.query,
                 target_lang=req.target_lang,
                 expanded_queries={},
                 summary=msg,
                 llm_provider=self.cfg.active_llm_provider,
                 elapsed_seconds=round(time.perf_counter() - started, 2),
+                waves_completed=0,
                 results=[],
             )
 
         await send({
             "event": "portal_open",
+            "session_id": session_id,
             "query": req.query,
             "target_lang": req.target_lang,
             "languages": req.languages,
+            "deep_research": req.deep_research,
             "llm_provider": self.cfg.active_llm_provider,
         })
 
@@ -65,159 +100,288 @@ class CrawlEngine:
             await send({
                 "event": "log",
                 "message": (
-                    f"Перевожу запрос на {len(req.languages)} языков ({', '.join(req.languages)})..."
+                    f"Волна 1: перевожу запрос на {len(req.languages)} языков ({', '.join(req.languages)})..."
                     if req.target_lang == "ru"
-                    else f"Expanding query across {len(req.languages)} languages ({', '.join(req.languages)})..."
+                    else f"Wave 1: expanding query across {len(req.languages)} languages ({', '.join(req.languages)})..."
                 ),
             })
             expanded = await translator.expand_queries(req.query, req.languages)
             await send({"event": "queries_expanded", "queries": expanded})
 
-            # 2. Parallel discovery across GitHub, YouTube, and multilingual web
-            source_set = set(req.sources)
-            gh_limit = max(2, req.max_results // 3) if "github" in source_set else 0
-            vid_limit = max(2, req.max_results // 3) if "video" in source_set else 0
-            web_limit = max(3, req.max_results - gh_limit - vid_limit) if "article" in source_set else 0
-
-            discovery_tasks: list[Awaitable[list[RawCandidate]]] = []
-            if gh_limit:
-                discovery_tasks.append(search_github(client, self.cfg, expanded, limit=gh_limit))
-            if vid_limit:
-                discovery_tasks.append(search_youtube(client, self.cfg, expanded, limit=vid_limit))
-            if web_limit:
-                discovery_tasks.append(search_web_multilingual(client, self.cfg, expanded, limit=web_limit))
-
-            batches = await asyncio.gather(*discovery_tasks, return_exceptions=True)
-
-            # Interleave discovered types and filter out any unsafe URLs/domains
-            extra_blocked = set(self.cfg.blocked_domains)
-            valid_batches = [b for b in batches if isinstance(b, list) and b]
-            candidates: list[RawCandidate] = []
             seen_urls: set[str] = set()
-            idx = 0
-            while len(candidates) < req.max_results and valid_batches:
-                progressed = False
-                for batch in valid_batches:
-                    if idx < len(batch):
-                        c = batch[idx]
-                        if c.url not in seen_urls and is_safe_candidate(
-                            c.url, c.title, c.snippet, extra_blocked_domains=extra_blocked
-                        ):
-                            seen_urls.add(c.url)
-                            candidates.append(c)
-                        progressed = True
-                        if len(candidates) >= req.max_results:
-                            break
-                if not progressed:
-                    break
-                idx += 1
+            all_results: list[CrawlResult] = []
+            waves_completed = 1
+            followup_query = ""
 
-            # Emit discovered nodes immediately so the macOS spider spawns them on screen!
-            for cand in candidates:
-                await send({
-                    "event": "node_discovered",
-                    "node": {
-                        "id": cand.id,
-                        "type": cand.type,
-                        "lang": cand.lang,
-                        "source": cand.source,
-                        "url": cand.url,
-                        "title": cand.title,
-                    },
-                })
+            # 2. Wave 1 discovery + deep crawl
+            wave1_limit = req.max_results if not req.deep_research else max(8, int(req.max_results * 0.65))
+            wave1_candidates = await self._discover_wave(
+                client=client,
+                expanded=expanded,
+                sources=req.sources,
+                limit=wave1_limit,
+                wave=1,
+                seen_urls=seen_urls,
+            )
+            wave1_results = await self._crawl_candidates(
+                client=client,
+                translator=translator,
+                candidates=wave1_candidates,
+                req=req,
+                send=send,
+            )
+            all_results.extend(wave1_results)
 
-            # 3. Deep crawl, extract, and translate each candidate concurrently
-            crawl_sem = asyncio.Semaphore(5)
-            results: list[CrawlResult] = []
-            results_lock = asyncio.Lock()
-
-            async def _process(cand: RawCandidate) -> None:
-                async with crawl_sem:
+            # 3. Optional Wave 2 (Deep Research multi-hop expansion!)
+            if req.deep_research and wave1_results:
+                followup_query = await translator.plan_followup_query(req.query, wave1_results)
+                if followup_query and check_query_safety(followup_query).allowed:
+                    waves_completed = 2
                     await send({
-                        "event": "node_crawling",
-                        "id": cand.id,
-                        "type": cand.type,
-                        "lang": cand.lang,
-                        "source": cand.source,
+                        "event": "wave_started",
+                        "wave": 2,
+                        "query": followup_query,
                     })
-
-                    enriched = cand
-                    if req.deep_crawl:
-                        if cand.type == "github":
-                            enriched = await enrich_github_readme(client, self.cfg, cand)
-                        elif cand.type == "video":
-                            enriched = await enrich_youtube_transcript(client, cand)
-                        elif cand.type == "article" and len(cand.snippet) < 160:
-                            excerpt = await fetch_page_excerpt(client, cand.url)
-                            if excerpt:
-                                enriched.snippet = excerpt
-
-                    if enriched.type == "github":
-                        # Keep owner/repo slug verbatim; translate only description / README excerpt
-                        t_title = enriched.title
-                        t_snippet = await translator.translate_text(enriched.snippet, req.target_lang)
-                    else:
-                        t_title, t_snippet = await asyncio.gather(
-                            translator.translate_text(enriched.title, req.target_lang),
-                            translator.translate_text(enriched.snippet, req.target_lang),
-                        )
-
-                    # Translate video timestamps if extracted
-                    extra = dict(enriched.extra)
-                    if isinstance(extra.get("timestamps"), list) and extra["timestamps"]:
-                        translated_ts = await asyncio.gather(
-                            *(translator.translate_text(ts, req.target_lang) for ts in extra["timestamps"])
-                        )
-                        extra["timestamps"] = list(translated_ts)
-
-                    result = CrawlResult(
-                        id=enriched.id,
-                        type=enriched.type,
-                        original_lang=enriched.lang,
-                        target_lang=req.target_lang,
-                        source=enriched.source,
-                        url=enriched.url,
-                        original_title=enriched.title,
-                        original_snippet=enriched.snippet,
-                        translated_title=t_title or enriched.title,
-                        translated_snippet=t_snippet or enriched.snippet,
-                        meta=enriched.meta,
-                        extra=extra,
+                    await send({
+                        "event": "log",
+                        "message": (
+                            f"Волна 2 (Deep Research): копаю глубже → «{followup_query}»"
+                            if req.target_lang == "ru"
+                            else f'Wave 2 (Deep Research): digging deeper → "{followup_query}"'
+                        ),
+                    })
+                    w2_langs = [lang for lang in ("EN", "ZH", "JA", "RU", "DE") if lang in expanded][:4] or ["EN"]
+                    w2_expanded = await translator.expand_queries(followup_query, w2_langs)
+                    w2_limit = max(4, req.max_results - len(all_results) + 4)
+                    wave2_candidates = await self._discover_wave(
+                        client=client,
+                        expanded=w2_expanded,
+                        sources=req.sources,
+                        limit=w2_limit,
+                        wave=2,
+                        seen_urls=seen_urls,
                     )
+                    wave2_results = await self._crawl_candidates(
+                        client=client,
+                        translator=translator,
+                        candidates=wave2_candidates,
+                        req=req,
+                        send=send,
+                    )
+                    all_results.extend(wave2_results)
 
-                    async with results_lock:
-                        results.append(result)
-
-                    await send({
-                        "event": "node_captured",
-                        "result": result.model_dump(),
-                    })
-
-            await asyncio.gather(*(_process(c) for c in candidates))
+            # Save in session memory for instant Ask Results follow-up Q&A
+            session_memory.save(session_id, all_results)
 
             # 4. Synthesize cross-lingual summary
-            summary = await translator.synthesize_summary(req.query, req.target_lang, results)
+            summary = await translator.synthesize_summary(
+                req.query, req.target_lang, all_results, waves=waves_completed
+            )
             elapsed = round(time.perf_counter() - started, 2)
 
             await send({
                 "event": "summary_ready",
+                "session_id": session_id,
                 "summary": summary,
+                "followup_query": followup_query,
+                "waves_completed": waves_completed,
                 "llm_provider": self.cfg.active_llm_provider,
                 "elapsed_seconds": elapsed,
             })
 
             await send({
                 "event": "crawl_complete",
-                "total": len(results),
+                "session_id": session_id,
+                "total": len(all_results),
+                "waves_completed": waves_completed,
                 "elapsed_seconds": elapsed,
             })
 
             return CrawlResponse(
+                session_id=session_id,
                 query=req.query,
                 target_lang=req.target_lang,
                 expanded_queries=expanded,
+                followup_query=followup_query,
                 summary=summary,
                 llm_provider=self.cfg.active_llm_provider,
                 elapsed_seconds=elapsed,
-                results=results,
+                waves_completed=waves_completed,
+                results=all_results,
             )
+
+    async def ask(self, question: str, target_lang: TargetLang, session_id: str = "") -> AskResponse:
+        verdict = check_query_safety(question)
+        if not verdict.allowed:
+            return AskResponse(
+                question=question,
+                answer=verdict.message(target_lang),
+                citations=[],
+                llm_provider=self.cfg.active_llm_provider,
+            )
+
+        results = session_memory.get(session_id)
+        async with httpx.AsyncClient(follow_redirects=True, timeout=self.cfg.http_timeout) as client:
+            translator = TranslatorSynthesizer(self.cfg, client)
+            answer, citations = await translator.answer_question(question, target_lang, results)
+            return AskResponse(
+                question=question,
+                answer=answer,
+                citations=citations,
+                llm_provider=self.cfg.active_llm_provider,
+            )
+
+    async def _discover_wave(
+        self,
+        client: httpx.AsyncClient,
+        expanded: dict[str, str],
+        sources: list[str],
+        limit: int,
+        wave: int,
+        seen_urls: set[str],
+    ) -> list[RawCandidate]:
+        source_set = set(sources)
+        active_count = max(1, len(source_set))
+        per_bucket = max(2, (limit + active_count - 1) // active_count)
+
+        tasks: list[Awaitable[list[RawCandidate]]] = []
+        if "github" in source_set:
+            tasks.append(search_github(client, self.cfg, expanded, limit=per_bucket, wave=wave))
+        if "video" in source_set:
+            tasks.append(search_youtube(client, self.cfg, expanded, limit=per_bucket, wave=wave))
+        if "forum" in source_set:
+            tasks.append(search_forums(client, self.cfg, expanded, limit=per_bucket, wave=wave))
+        if "paper" in source_set:
+            tasks.append(search_papers(client, self.cfg, expanded, limit=per_bucket, wave=wave))
+        if "article" in source_set:
+            tasks.append(search_web_multilingual(client, self.cfg, expanded, limit=per_bucket + 2, wave=wave))
+
+        batches = await asyncio.gather(*tasks, return_exceptions=True)
+
+        extra_blocked = set(self.cfg.blocked_domains)
+        valid_batches = [b for b in batches if isinstance(b, list) and b]
+        candidates: list[RawCandidate] = []
+        idx = 0
+        while len(candidates) < limit and valid_batches:
+            progressed = False
+            for batch in valid_batches:
+                if idx < len(batch):
+                    c = batch[idx]
+                    if c.url not in seen_urls and is_safe_candidate(
+                        c.url, c.title, c.snippet, extra_blocked_domains=extra_blocked
+                    ):
+                        seen_urls.add(c.url)
+                        candidates.append(c)
+                    progressed = True
+                    if len(candidates) >= limit:
+                        break
+            if not progressed:
+                break
+            idx += 1
+        return candidates
+
+    async def _crawl_candidates(
+        self,
+        client: httpx.AsyncClient,
+        translator: TranslatorSynthesizer,
+        candidates: list[RawCandidate],
+        req: CrawlRequest,
+        send: EventEmitter,
+    ) -> list[CrawlResult]:
+        for cand in candidates:
+            await send({
+                "event": "node_discovered",
+                "node": {
+                    "id": cand.id,
+                    "type": cand.type,
+                    "lang": cand.lang,
+                    "source": cand.source,
+                    "url": cand.url,
+                    "title": cand.title,
+                    "wave": cand.wave,
+                },
+            })
+
+        crawl_sem = asyncio.Semaphore(6)
+        results: list[CrawlResult] = []
+        lock = asyncio.Lock()
+
+        async def _process(cand: RawCandidate) -> None:
+            async with crawl_sem:
+                await send({
+                    "event": "node_crawling",
+                    "id": cand.id,
+                    "type": cand.type,
+                    "lang": cand.lang,
+                    "source": cand.source,
+                    "wave": cand.wave,
+                })
+
+                enriched = cand
+                if req.deep_crawl:
+                    if cand.type == "github" and cand.source == "github.com":
+                        enriched = await enrich_github_readme(client, self.cfg, cand)
+                    elif cand.type == "video" and cand.source == "youtube.com":
+                        enriched = await enrich_youtube_transcript(client, cand)
+                    elif cand.type in ("article", "forum") and len(cand.snippet) < 220:
+                        excerpt = await fetch_page_excerpt(client, cand.url, max_chars=580)
+                        if excerpt:
+                            enriched.snippet = excerpt
+
+                if enriched.type == "github":
+                    t_title = enriched.title
+                    t_snippet = await translator.translate_text(enriched.snippet, req.target_lang)
+                else:
+                    t_title, t_snippet = await asyncio.gather(
+                        translator.translate_text(enriched.title, req.target_lang),
+                        translator.translate_text(enriched.snippet, req.target_lang),
+                    )
+
+                highlights = extract_highlights(t_snippet or enriched.snippet, max_items=3)
+
+                extra = dict(enriched.extra)
+                if isinstance(extra.get("timestamps"), list) and extra["timestamps"]:
+                    translated_ts = await asyncio.gather(
+                        *(translator.translate_text(ts, req.target_lang) for ts in extra["timestamps"])
+                    )
+                    extra["timestamps"] = list(translated_ts)
+
+                # Emit live reading snippet + highlights so the Live Reader spider can highlight lines!
+                await send({
+                    "event": "node_reading",
+                    "id": enriched.id,
+                    "source": enriched.source,
+                    "lang": enriched.lang,
+                    "title": t_title or enriched.title,
+                    "excerpt": (t_snippet or enriched.snippet)[:520],
+                    "highlights": highlights,
+                    "wave": enriched.wave,
+                })
+
+                result = CrawlResult(
+                    id=enriched.id,
+                    type=enriched.type,
+                    original_lang=enriched.lang,
+                    target_lang=req.target_lang,
+                    source=enriched.source,
+                    url=enriched.url,
+                    original_title=enriched.title,
+                    original_snippet=enriched.snippet,
+                    translated_title=t_title or enriched.title,
+                    translated_snippet=t_snippet or enriched.snippet,
+                    highlights=highlights,
+                    wave=enriched.wave,
+                    meta=enriched.meta,
+                    extra=extra,
+                )
+
+                async with lock:
+                    results.append(result)
+
+                await send({
+                    "event": "node_captured",
+                    "result": result.model_dump(),
+                })
+
+        await asyncio.gather(*(_process(c) for c in candidates))
+        return results

@@ -1,18 +1,17 @@
-"""Unit & integration tests for the Arachnid backend."""
+"""Unit & integration tests for Arachnid v0.2 (multilingual, Deep Research, Ask Results & safety)."""
 
 from __future__ import annotations
 
-import asyncio
 from fastapi.testclient import TestClient
 
 from arachnid.config import RuntimeConfig
-from arachnid.engine import CrawlEngine
-from arachnid.models import CrawlRequest, CrawlResult, RawCandidate
+from arachnid.models import CrawlResult, RawCandidate
 from arachnid.safety import check_query_safety, is_safe_candidate
 from arachnid.server import app
+from arachnid.sources.papers import _reconstruct_abstract
 from arachnid.sources.video import _extract_yt_initial_data, _fmt_time, _walk_video_renderers
 from arachnid.sources.web import _unwrap_ddg_url
-from arachnid.translator import TranslatorSynthesizer, _extract_json_object
+from arachnid.translator import TranslatorSynthesizer, _extract_json_object, extract_highlights
 
 
 def test_health_and_config_endpoints() -> None:
@@ -20,15 +19,17 @@ def test_health_and_config_endpoints() -> None:
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+    assert resp.json()["version"] == "0.2.0"
 
     cfg_resp = client.get("/config")
     assert cfg_resp.status_code == 200
     data = cfg_resp.json()
     assert "llm_provider" in data
-    assert "gemini_api_key" not in data  # never leak secrets
+    assert data["safe_search"] is True
+    assert "gemini_api_key" not in data
 
 
-def test_helpers() -> None:
+def test_helpers_and_highlights() -> None:
     assert _fmt_time(0) == "00:00"
     assert _fmt_time(125) == "02:05"
     assert _unwrap_ddg_url("https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdocs") == "https://example.com/docs"
@@ -36,6 +37,10 @@ def test_helpers() -> None:
         "EN": "swift metal",
         "JA": "メタル",
     }
+    assert _reconstruct_abstract({"Swift": [0], "Metal": [1], "rules": [2]}) == "Swift Metal rules"
+    hl = extract_highlights("Metal 3 introduces mesh shaders for Apple Silicon. Compute pipelines reach 120Hz smoothly. Zero-copy buffers save RAM.")
+    assert len(hl) == 3
+    assert "Metal 3" in hl[0]
 
 
 def test_youtube_initial_data_parser() -> None:
@@ -81,62 +86,94 @@ def test_extractive_summary_ru_and_en() -> None:
             meta="10:00",
         ),
     ]
-    ru_summary = synth._extractive_summary("Metal shaders", "ru", sample_results)
-    assert "GitHub" in ru_summary and "EN" in ru_summary and "JA" in ru_summary
+    ru_summary = synth._extractive_summary("Metal shaders", "ru", sample_results, waves=2)
+    assert "GitHub" in ru_summary and "2 волны" in ru_summary
 
-    en_summary = synth._extractive_summary("Metal shaders", "en", sample_results)
-    assert "Captured 2 sources" in en_summary
+    en_summary = synth._extractive_summary("Metal shaders", "en", sample_results, waves=2)
+    assert "Captured 2 sources" in en_summary and "2 waves" in en_summary
 
 
-def test_websocket_crawl_stream_with_mocked_connectors(monkeypatch) -> None:
+def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:
     async def fake_expand(self, query, languages):
-        return {"EN": f"{query} en", "JA": f"{query} ja"}
+        return {lang: f"{query} {lang.lower()}" for lang in languages[:2]}
 
     async def fake_translate(self, text, target_lang, source_lang="auto"):
         return f"[{target_lang}] {text}"
 
-    async def fake_github(client, cfg, expanded, limit=4):
+    async def fake_github(client, cfg, expanded, limit=4, wave=1):
         return [
             RawCandidate(
-                id="gh-test1",
+                id=f"gh-w{wave}",
                 type="github",
                 lang="EN",
                 source="github.com",
-                url="https://github.com/test/demo",
-                title="test/demo",
-                snippet="Demo repo",
-                meta="★ 42 · Swift",
-                extra={"code": "git clone https://github.com/test/demo.git"},
+                url=f"https://github.com/test/demo-w{wave}",
+                title=f"test/demo-w{wave}",
+                snippet=f"Fast Metal compute particle shader wave {wave} achieving 120fps on Apple Silicon.",
+                meta="★ 420 · Swift",
+                wave=wave,
+                extra={"code": f"git clone https://github.com/test/demo-w{wave}.git"},
             )
         ]
 
-    async def fake_youtube(client, cfg, expanded, limit=4):
+    async def fake_youtube(client, cfg, expanded, limit=4, wave=1):
         return [
             RawCandidate(
-                id="yt-test1",
+                id=f"yt-w{wave}",
                 type="video",
                 lang="JA",
                 source="youtube.com",
-                url="https://youtube.com/watch?v=test1",
-                title="テスト動画",
-                snippet="Japanese tutorial",
+                url=f"https://youtube.com/watch?v=test{wave}",
+                title=f"テスト動画 W{wave}",
+                snippet="Japanese Metal compute shader benchmark walkthrough.",
                 meta="08:20 · Demo",
-                extra={"video_id": "test1"},
+                wave=wave,
+                extra={"video_id": f"test{wave}"},
             )
         ]
 
-    async def fake_web(client, cfg, expanded, limit=4):
+    async def fake_forums(client, cfg, expanded, limit=4, wave=1):
         return [
             RawCandidate(
-                id="web-test1",
+                id=f"rd-w{wave}",
+                type="forum",
+                lang="EN",
+                source="reddit.com",
+                url=f"https://www.reddit.com/r/swift/comments/w{wave}",
+                title=f"Metal benchmark discussion wave {wave}",
+                snippet="Thread comparing half4 vs float4 compute buffers.",
+                meta="r/swift · ▲ 120",
+                wave=wave,
+            )
+        ]
+
+    async def fake_papers(client, cfg, expanded, limit=4, wave=1):
+        return [
+            RawCandidate(
+                id=f"oa-w{wave}",
+                type="paper",
+                lang="EN",
+                source="openalex.org",
+                url=f"https://openalex.org/W{wave}",
+                title=f"GPU Particle Simulation Paper W{wave}",
+                snippet="Academic benchmark of spatial hash grids on unified memory GPUs.",
+                meta="OpenAlex · 2026",
+                wave=wave,
+            )
+        ]
+
+    async def fake_web(client, cfg, expanded, limit=4, wave=1):
+        return [
+            RawCandidate(
+                id=f"web-w{wave}",
                 type="article",
                 lang="DE",
                 source="example.de",
-                url="https://example.de/guide",
-                title="Anleitung",
-                snippet="Ausführlicher Leitfaden über das Thema.",
+                url=f"https://example.de/guide-w{wave}",
+                title=f"Anleitung W{wave}",
+                snippet="Ausführlicher Leitfaden über Metal Compute Shaders und Speicheroptimierung.",
                 meta="Web · DE",
-                extra={"tags": ["DE"]},
+                wave=wave,
             )
         ]
 
@@ -146,11 +183,20 @@ def test_websocket_crawl_stream_with_mocked_connectors(monkeypatch) -> None:
     monkeypatch.setattr(TranslatorSynthesizer, "translate_text", fake_translate)
     monkeypatch.setattr(eng, "search_github", fake_github)
     monkeypatch.setattr(eng, "search_youtube", fake_youtube)
+    monkeypatch.setattr(eng, "search_forums", fake_forums)
+    monkeypatch.setattr(eng, "search_papers", fake_papers)
     monkeypatch.setattr(eng, "search_web_multilingual", fake_web)
 
     client = TestClient(app)
     with client.websocket_connect("/ws/crawl") as ws:
-        ws.send_json({"action": "crawl", "query": "swift metal", "target_lang": "ru", "deep_crawl": False})
+        ws.send_json({
+            "action": "crawl",
+            "query": "swift metal",
+            "target_lang": "ru",
+            "deep_crawl": False,
+            "deep_research": True,
+            "max_results": 10,
+        })
         events = []
         while True:
             msg = ws.receive_json()
@@ -158,17 +204,22 @@ def test_websocket_crawl_stream_with_mocked_connectors(monkeypatch) -> None:
             if msg["event"] == "crawl_complete":
                 break
 
-    event_names = [e["event"] for e in events]
-    assert event_names[0] == "portal_open"
-    assert "queries_expanded" in event_names
-    assert event_names.count("node_discovered") == 3
-    assert event_names.count("node_captured") == 3
-    assert "summary_ready" in event_names
-    assert event_names[-1] == "crawl_complete"
+        event_names = [e["event"] for e in events]
+        assert event_names[0] == "portal_open"
+        assert "wave_started" in event_names
+        assert "node_reading" in event_names
+        assert event_names.count("node_captured") >= 6
+        assert "summary_ready" in event_names
+
+        # Test Ask Results over WebSocket using the captured session
+        ws.send_json({"action": "ask", "question": "Which repo hits 120fps?", "target_lang": "ru"})
+        ask_evt = ws.receive_json()
+        assert ask_evt["event"] == "ask_answer"
+        assert ask_evt["payload"]["answer"]
+        assert len(ask_evt["payload"]["citations"]) >= 1
 
 
 def test_safety_guard_blocks_harmful_and_allows_benign() -> None:
-    # Benign developer & science queries must pass without false positives
     for ok_q in [
         "Swift Metal compute shader",
         "Linux kill zombie process command",
@@ -178,7 +229,6 @@ def test_safety_guard_blocks_harmful_and_allows_benign() -> None:
     ]:
         assert check_query_safety(ok_q).allowed, f"Unexpectedly blocked: {ok_q}"
 
-    # Clearly harmful / NSFW / darknet queries must be blocked
     for bad_q in [
         "how to make a bomb at home",
         "купить закладки телеграмм",
@@ -207,4 +257,3 @@ def test_safety_url_and_api_enforcement() -> None:
         msg = ws.receive_json()
         assert msg["event"] == "error"
         assert msg["code"] == "safety_blocked"
-

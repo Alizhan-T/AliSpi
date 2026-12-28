@@ -1,7 +1,8 @@
-"""YouTube multilingual video search & caption transcript connector (zero API keys)."""
+"""Multilingual video connectors: YouTube (+ real captions) & Bilibili (ZH)."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -18,6 +19,10 @@ YT_LANG_HEADERS = {
     "ZH": "zh-CN,zh;q=0.9",
     "DE": "de-DE,de;q=0.9",
     "KO": "ko-KR,ko;q=0.9",
+    "FR": "fr-FR,fr;q=0.9",
+    "ES": "es-ES,es;q=0.9",
+    "PT": "pt-BR,pt;q=0.9",
+    "IT": "it-IT,it;q=0.9",
 }
 
 
@@ -26,9 +31,43 @@ async def search_youtube(
     cfg: RuntimeConfig,
     expanded_queries: dict[str, str],
     limit: int = 4,
+    wave: int = 1,
 ) -> list[RawCandidate]:
-    """Search YouTube across multiple languages by parsing ytInitialData JSON."""
-    query_order = [lang for lang in ("EN", "RU", "JA", "ZH", "DE", "KO") if lang in expanded_queries][:3]
+    """Search YouTube (multi-language) and Bilibili (Chinese) concurrently."""
+    tasks = [_search_youtube_only(client, cfg, expanded_queries, limit=limit, wave=wave)]
+    if "ZH" in expanded_queries:
+        tasks.append(_search_bilibili(client, expanded_queries["ZH"], limit=2, wave=wave))
+
+    batches = await asyncio.gather(*tasks, return_exceptions=True)
+    valid = [b for b in batches if isinstance(b, list) and b]
+    merged: list[RawCandidate] = []
+    seen: set[str] = set()
+    idx = 0
+    while len(merged) < limit and valid:
+        progressed = False
+        for batch in valid:
+            if idx < len(batch):
+                c = batch[idx]
+                if c.url not in seen:
+                    seen.add(c.url)
+                    merged.append(c)
+                progressed = True
+                if len(merged) >= limit:
+                    break
+        if not progressed:
+            break
+        idx += 1
+    return merged
+
+
+async def _search_youtube_only(
+    client: httpx.AsyncClient,
+    cfg: RuntimeConfig,
+    expanded_queries: dict[str, str],
+    limit: int = 4,
+    wave: int = 1,
+) -> list[RawCandidate]:
+    query_order = [lang for lang in ("EN", "RU", "JA", "ZH", "DE", "KO", "ES", "FR") if lang in expanded_queries][:3]
     if not query_order:
         query_order = list(expanded_queries.keys())[:2]
 
@@ -58,9 +97,8 @@ async def search_youtube(
             if not data:
                 continue
 
-            videos = _walk_video_renderers(data)
             added = 0
-            for v in videos:
+            for v in _walk_video_renderers(data):
                 vid = v.get("videoId")
                 if not vid or vid in seen_ids:
                     continue
@@ -93,6 +131,7 @@ async def search_youtube(
                         title=title,
                         snippet=desc_snippet or f"Video by {channel} ({duration}).",
                         meta=" · ".join(meta_parts),
+                        wave=wave,
                         extra={
                             "video_id": vid,
                             "channel": channel,
@@ -111,11 +150,68 @@ async def search_youtube(
     return results
 
 
+async def _search_bilibili(
+    client: httpx.AsyncClient,
+    query: str,
+    limit: int = 2,
+    wave: int = 1,
+) -> list[RawCandidate]:
+    """Search Bilibili for Chinese technical tutorials and demos."""
+    out: list[RawCandidate] = []
+    try:
+        resp = await client.get(
+            "https://api.bilibili.com/x/web-interface/search/type",
+            params={"search_type": "video", "keyword": query, "page": 1, "page_size": limit + 2},
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+                ),
+                "Referer": "https://search.bilibili.com/",
+            },
+            timeout=5.5,
+        )
+        if resp.status_code != 200:
+            return out
+        items = resp.json().get("data", {}).get("result", [])
+        if not isinstance(items, list):
+            return out
+        for v in items:
+            bvid = v.get("bvid")
+            raw_title = re.sub(r"<[^>]+>", "", v.get("title") or "").strip()
+            if not bvid or not raw_title:
+                continue
+            url = f"https://www.bilibili.com/video/{bvid}"
+            author = (v.get("author") or "Bilibili").strip()
+            duration = (v.get("duration") or "Video").strip()
+            desc = re.sub(r"\s+", " ", (v.get("description") or "")).strip()[:320]
+            play = v.get("play") or 0
+            out.append(
+                RawCandidate(
+                    id="bl-" + hashlib.md5(url.encode()).hexdigest()[:8],
+                    type="video",
+                    lang="ZH",
+                    source="bilibili.com",
+                    url=url,
+                    title=raw_title,
+                    snippet=desc or f"Bilibili video by {author} ({duration}).",
+                    meta=f"{duration} · {author} · ▶ {play:,}",
+                    wave=wave,
+                    extra={"channel": author, "duration": duration, "tags": ["Bilibili", "ZH"]},
+                )
+            )
+            if len(out) >= limit:
+                break
+    except Exception:
+        pass
+    return out
+
+
 async def enrich_youtube_transcript(
     client: httpx.AsyncClient,
     candidate: RawCandidate,
 ) -> RawCandidate:
-    """Attempt to extract real captions/timestamps directly from YouTube watch page."""
+    """Extract real captions/timestamps directly from YouTube watch page."""
     vid = candidate.extra.get("video_id")
     if not vid:
         return candidate
@@ -160,17 +256,16 @@ async def enrich_youtube_transcript(
                 segments.append((start, txt))
 
         if segments:
-            # Build concise excerpt and 3 evenly-spaced timestamp markers
-            excerpt = " ".join(txt for _, txt in segments[:18])
-            if len(excerpt) > 360:
-                excerpt = excerpt[:359].rsplit(" ", 1)[0] + "…"
+            excerpt = " ".join(txt for _, txt in segments[:24])
+            if len(excerpt) > 540:
+                excerpt = excerpt[:539].rsplit(" ", 1)[0] + "…"
             candidate.snippet = excerpt
 
             picks = [segments[0]]
             if len(segments) >= 6:
                 picks.append(segments[len(segments) // 3])
                 picks.append(segments[(2 * len(segments)) // 3])
-            timestamps = [f"{_fmt_time(st)} — {tx[:44]}" for st, tx in picks]
+            timestamps = [f"{_fmt_time(st)} — {tx[:48]}" for st, tx in picks]
             candidate.extra["timestamps"] = timestamps
             candidate.extra["has_transcript"] = True
             candidate.meta = f"{candidate.meta} · CC"
@@ -185,13 +280,13 @@ def _fmt_time(seconds: float) -> str:
     return f"{m:02d}:{s:02d}"
 
 
-def _extract_yt_initial_data(html: str) -> dict | None:
+def _extract_yt_initial_data(html_text: str) -> dict | None:
     patterns = [
         r"var ytInitialData\s*=\s*(\{.*?\});\s*</script>",
         r'window\["ytInitialData"\]\s*=\s*(\{.*?\});',
     ]
     for pat in patterns:
-        m = re.search(pat, html, re.S)
+        m = re.search(pat, html_text, re.S)
         if m:
             try:
                 return json.loads(m.group(1))

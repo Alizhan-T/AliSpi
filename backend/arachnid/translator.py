@@ -1,10 +1,11 @@
-"""Translation, query expansion, and cross-lingual synthesis (Zero-Key + BYOK LLM)."""
+"""Translation, 10-language query expansion, Deep Research follow-up planning, synthesis & Q&A."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import re
+from collections import Counter
 from typing import Any
 
 import httpx
@@ -19,8 +20,10 @@ LANG_TO_GT = {
     "JA": "ja",
     "DE": "de",
     "KO": "ko",
-    "ES": "es",
     "FR": "fr",
+    "ES": "es",
+    "PT": "pt",
+    "IT": "it",
 }
 
 LANG_NAMES = {
@@ -30,22 +33,30 @@ LANG_NAMES = {
     "JA": "Japanese",
     "DE": "German",
     "KO": "Korean",
-    "ES": "Spanish",
     "FR": "French",
+    "ES": "Spanish",
+    "PT": "Portuguese",
+    "IT": "Italian",
 }
+
+_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "into", "your", "about", "using", "based",
+    "have", "will", "more", "what", "when", "where", "which", "their", "there", "these", "those",
+    "guide", "tutorial", "video", "github", "repository", "written", "discussion", "paper", "model",
+    "как", "для", "или", "что", "это", "при", "через", "на", "по", "из", "под", "без", "все", "где",
+})
 
 
 class TranslatorSynthesizer:
-    """Handles fast async translation and optional BYOK LLM query expansion & synthesis."""
+    """Fast async translation + optional BYOK LLM query planning, synthesis, Deep Research & Q&A."""
 
     def __init__(self, cfg: RuntimeConfig, client: httpx.AsyncClient) -> None:
         self.cfg = cfg
         self.client = client
-        self._gt_sem = asyncio.Semaphore(8)
+        self._gt_sem = asyncio.Semaphore(10)
         self._cache: dict[tuple[str, str], str] = {}
 
     async def translate_text(self, text: str, target_lang: str, source_lang: str = "auto") -> str:
-        """Translate text via Google Translate free endpoint with caching and graceful fallback."""
         cleaned = (text or "").strip()
         if not cleaned:
             return ""
@@ -59,7 +70,6 @@ class TranslatorSynthesizer:
         if cache_key in self._cache:
             return self._cache[cache_key]
 
-        # Keep chunks reasonable for GET endpoint
         snippet = cleaned[:1400]
         async with self._gt_sem:
             try:
@@ -88,18 +98,15 @@ class TranslatorSynthesizer:
         return cleaned
 
     async def expand_queries(self, query: str, languages: list[str]) -> dict[str, str]:
-        """Expand the user's query into each requested language in parallel."""
         langs = [lang.upper() for lang in languages if lang.upper() in LANG_TO_GT]
         if not langs:
             langs = ["EN", "RU"]
 
-        # Try BYOK LLM first for domain-idiomatic search phrasing
         if self.cfg.active_llm_provider != "none":
             llm_result = await self._llm_expand_queries(query, langs)
             if llm_result:
                 return llm_result
 
-        # Zero-Key fast parallel translation fallback
         async def _one(code: str) -> tuple[str, str]:
             translated = await self.translate_text(query, code)
             return code, translated or query
@@ -107,13 +114,48 @@ class TranslatorSynthesizer:
         pairs = await asyncio.gather(*(_one(code) for code in langs))
         return dict(pairs)
 
+    async def plan_followup_query(self, original_query: str, wave1_results: list[CrawlResult]) -> str:
+        """Generate a focused Wave-2 Deep Research follow-up query based on Wave-1 findings."""
+        if not wave1_results:
+            return ""
+
+        if self.cfg.active_llm_provider != "none":
+            titles = "\n".join(f"- {r.original_title}: {r.original_snippet[:140]}" for r in wave1_results[:8])
+            prompt = (
+                "You are a Deep Research planner. Based on the initial search query and Wave-1 discoveries below, "
+                "propose ONE concise English follow-up search query (4 to 7 words) that digs deeper into the most "
+                "promising architecture, benchmark, implementation detail, or sub-topic discovered.\n"
+                f"Initial query: {original_query}\nWave-1 findings:\n{titles}\n"
+                "Return ONLY the raw search query string, no quotes or commentary."
+            )
+            raw = await self._call_llm(prompt, max_tokens=48)
+            if raw:
+                cleaned = re.sub(r'["`\n\r]+', " ", raw).strip()
+                if 4 <= len(cleaned) <= 90:
+                    return cleaned
+
+        # Zero-Key statistical keyphrase extraction from Wave-1 results
+        orig_tokens = {w.lower() for w in re.findall(r"[A-Za-z0-9_+#-]{3,}", original_query)}
+        counts: Counter[str] = Counter()
+        for r in wave1_results:
+            for tok in re.findall(r"[A-Za-z][A-Za-z0-9_-]{3,20}", f"{r.original_title} {r.original_snippet}"):
+                low = tok.lower()
+                if low not in _STOPWORDS and low not in orig_tokens and not low.startswith("http"):
+                    counts[tok] += 1
+
+        top_terms = [term for term, _ in counts.most_common(3)]
+        base = " ".join(re.findall(r"[A-Za-zА-Яа-яёЁ0-9_+-]{2,}", original_query)[:3])
+        if top_terms:
+            return f"{base} {' '.join(top_terms)} benchmark architecture".strip()
+        return f"{base} architecture benchmark deep dive".strip()
+
     async def synthesize_summary(
         self,
         query: str,
         target_lang: TargetLang,
         results: list[CrawlResult],
+        waves: int = 1,
     ) -> str:
-        """Synthesize a concise cross-lingual summary from all captured results."""
         if not results:
             return (
                 "Не удалось найти доступные источники по этому запросу. Попробуй переформулировать запрос или проверить подключение к интернету."
@@ -122,46 +164,121 @@ class TranslatorSynthesizer:
             )
 
         if self.cfg.active_llm_provider != "none":
-            llm_summary = await self._llm_synthesize(query, target_lang, results)
+            llm_summary = await self._llm_synthesize(query, target_lang, results, waves=waves)
             if llm_summary:
                 return llm_summary
 
-        return self._extractive_summary(query, target_lang, results)
+        return self._extractive_summary(query, target_lang, results, waves=waves)
 
-    def _extractive_summary(self, query: str, target_lang: TargetLang, results: list[CrawlResult]) -> str:
+    async def answer_question(
+        self,
+        question: str,
+        target_lang: TargetLang,
+        results: list[CrawlResult],
+    ) -> tuple[str, list[dict[str, str]]]:
+        """Answer a follow-up question grounded strictly in the crawled results."""
+        if not results:
+            msg = (
+                "Сначала запусти поиск, чтобы у паука были собранные источники для ответа."
+                if target_lang == "ru"
+                else "Run a crawl first so Arachnid has captured sources to answer from."
+            )
+            return msg, []
+
+        # Rank relevant results by token overlap
+        q_tokens = set(re.findall(r"[A-Za-zА-Яа-яёЁ0-9]{3,}", question.lower()))
+        scored: list[tuple[int, CrawlResult]] = []
+        for r in results:
+            hay = f"{r.translated_title} {r.translated_snippet} {r.original_title} {r.original_snippet}".lower()
+            score = sum(2 if tok in r.translated_title.lower() else 1 for tok in q_tokens if tok in hay)
+            scored.append((score, r))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        top_sources = [r for _, r in scored[:5]]
+        citations = [
+            {
+                "index": str(i + 1),
+                "title": r.translated_title,
+                "source": r.source,
+                "lang": r.original_lang,
+                "url": r.url,
+            }
+            for i, r in enumerate(top_sources)
+        ]
+
+        if self.cfg.active_llm_provider != "none":
+            out_lang = "Russian" if target_lang == "ru" else "English"
+            context_block = "\n".join(
+                f"[{i+1}] ({r.type} | {r.original_lang} | {r.source}) {r.translated_title}: {r.translated_snippet[:380]}"
+                for i, r in enumerate(top_sources)
+            )
+            prompt = (
+                f"You are Arachnid's research analyst. Answer the user's follow-up question concisely in {out_lang} "
+                f"using ONLY the crawled sources below. Cite sources inline as [1], [2], etc.\n\n"
+                f"Question: {question}\n\nCrawled sources:\n{context_block}"
+            )
+            llm_ans = await self._call_llm(prompt, max_tokens=420)
+            if llm_ans:
+                return llm_ans, citations
+
+        # Zero-Key grounded extractive Q&A
+        if target_lang == "ru":
+            lines = [f"По собранным источникам на вопрос «{question}»:"]
+            for i, r in enumerate(top_sources[:3], start=1):
+                lines.append(f"[{i}] {r.translated_title} ({r.source}, {r.original_lang}) — {r.translated_snippet[:210]}")
+            return "\n".join(lines), citations
+
+        lines = [f'Based on captured sources for "{question}":']
+        for i, r in enumerate(top_sources[:3], start=1):
+            lines.append(f"[{i}] {r.translated_title} ({r.source}, {r.original_lang}) — {r.translated_snippet[:210]}")
+        return "\n".join(lines), citations
+
+    def _extractive_summary(
+        self,
+        query: str,
+        target_lang: TargetLang,
+        results: list[CrawlResult],
+        waves: int = 1,
+    ) -> str:
         langs_used = sorted({r.original_lang for r in results})
         gh = [r for r in results if r.type == "github"]
         vids = [r for r in results if r.type == "video"]
+        forums = [r for r in results if r.type == "forum"]
+        papers = [r for r in results if r.type == "paper"]
         arts = [r for r in results if r.type == "article"]
 
         lang_str = ", ".join(langs_used)
+        wave_note_ru = " (Deep Research, 2 волны)" if waves > 1 else ""
+        wave_note_en = " (Deep Research, 2 waves)" if waves > 1 else ""
+
         if target_lang == "ru":
             parts = [
-                f"Паук собрал {len(results)} материалов по запросу «{query}» из {len(langs_used)} языковых сегментов ({lang_str})."
+                f"Паук собрал {len(results)} материалов по запросу «{query}»{wave_note_ru} из {len(langs_used)} языковых сегментов ({lang_str})."
             ]
             if gh:
-                top_gh = ", ".join(f"{r.original_title} [{r.original_lang}]" for r in gh[:2])
-                parts.append(f"GitHub ({len(gh)}): выделяются {top_gh}.")
+                parts.append(f"GitHub/AI ({len(gh)}): {', '.join(f'{r.original_title} [{r.original_lang}]' for r in gh[:2])}.")
             if vids:
-                top_v = vids[0]
-                parts.append(f"Видео ({len(vids)}): например, «{top_v.translated_title}» [{top_v.original_lang}].")
+                parts.append(f"Видео ({len(vids)}): «{vids[0].translated_title}» ({vids[0].source}, [{vids[0].original_lang}]).")
+            if forums:
+                parts.append(f"Форумы ({len(forums)}): обсуждения на {', '.join(sorted({f.source for f in forums}))}.")
+            if papers:
+                parts.append(f"Научка ({len(papers)}): «{papers[0].translated_title}» ({papers[0].source}).")
             if arts:
-                top_a = arts[0]
-                parts.append(f"Статьи и доки ({len(arts)}): в том числе «{top_a.translated_title}» ({top_a.source}, [{top_a.original_lang}]).")
+                parts.append(f"Статьи ({len(arts)}): «{arts[0].translated_title}» ({arts[0].source}, [{arts[0].original_lang}]).")
             return " ".join(parts)
 
         parts = [
-            f"Captured {len(results)} sources for \"{query}\" across {len(langs_used)} language segments ({lang_str})."
+            f'Captured {len(results)} sources for "{query}"{wave_note_en} across {len(langs_used)} languages ({lang_str}).'
         ]
         if gh:
-            top_gh = ", ".join(f"{r.original_title} [{r.original_lang}]" for r in gh[:2])
-            parts.append(f"GitHub ({len(gh)}): highlights include {top_gh}.")
+            parts.append(f"GitHub/AI ({len(gh)}): {', '.join(f'{r.original_title} [{r.original_lang}]' for r in gh[:2])}.")
         if vids:
-            top_v = vids[0]
-            parts.append(f"Videos ({len(vids)}): e.g. \"{top_v.translated_title}\" [{top_v.original_lang}].")
+            parts.append(f'Videos ({len(vids)}): "{vids[0].translated_title}" ({vids[0].source}, [{vids[0].original_lang}]).')
+        if forums:
+            parts.append(f"Forums ({len(forums)}): threads across {', '.join(sorted({f.source for f in forums}))}.")
+        if papers:
+            parts.append(f'Papers ({len(papers)}): "{papers[0].translated_title}" ({papers[0].source}).')
         if arts:
-            top_a = arts[0]
-            parts.append(f"Articles ({len(arts)}): including \"{top_a.translated_title}\" ({top_a.source}, [{top_a.original_lang}]).")
+            parts.append(f'Articles ({len(arts)}): "{arts[0].translated_title}" ({arts[0].source}, [{arts[0].original_lang}]).')
         return " ".join(parts)
 
     async def _llm_expand_queries(self, query: str, langs: list[str]) -> dict[str, str] | None:
@@ -173,7 +290,7 @@ class TranslatorSynthesizer:
             "Return ONLY a valid JSON object mapping each uppercase language code to its search query string. "
             "No markdown fences or extra text."
         )
-        raw = await self._call_llm(prompt, max_tokens=300)
+        raw = await self._call_llm(prompt, max_tokens=360)
         if not raw:
             return None
         parsed = _extract_json_object(raw)
@@ -191,23 +308,22 @@ class TranslatorSynthesizer:
         query: str,
         target_lang: TargetLang,
         results: list[CrawlResult],
+        waves: int = 1,
     ) -> str | None:
         out_lang_name = "Russian" if target_lang == "ru" else "English"
-        digest_lines = []
-        for r in results[:12]:
-            digest_lines.append(
-                f"- [{r.type.upper()} | {r.original_lang} | {r.source}] {r.translated_title}: {r.translated_snippet[:240]}"
-            )
-        digest = "\n".join(digest_lines)
+        digest_lines = [
+            f"- [W{r.wave} | {r.type.upper()} | {r.original_lang} | {r.source}] {r.translated_title}: {r.translated_snippet[:240]}"
+            for r in results[:16]
+        ]
         prompt = (
-            f"You are Arachnid, a cross-lingual research synthesizer. Write a concise, high-signal 3–4 sentence summary "
-            f"in {out_lang_name} answering the user's query based on the crawled sources below. "
-            f"Cite original language tags like [JA], [ZH], [EN], [DE] when referencing insights. Plain text only.\n\n"
-            f"User query: {query}\n\nSources:\n{digest}"
+            f"You are Arachnid, a cross-lingual research analyst. Write a concise, high-signal 3–5 sentence summary "
+            f"in {out_lang_name} answering the user's query based on the {waves}-wave crawl results below. "
+            f"Cite original language tags like [JA], [ZH], [EN], [DE] and highlight concrete repositories, papers, or videos. "
+            f"Plain text only.\n\nUser query: {query}\n\nSources:\n" + "\n".join(digest_lines)
         )
-        return await self._call_llm(prompt, max_tokens=420)
+        return await self._call_llm(prompt, max_tokens=480)
 
-    async def _call_llm(self, prompt: str, max_tokens: int = 350) -> str | None:
+    async def _call_llm(self, prompt: str, max_tokens: int = 380) -> str | None:
         provider = self.cfg.active_llm_provider
         try:
             if provider == "gemini":
@@ -264,6 +380,17 @@ class TranslatorSynthesizer:
         except Exception:
             return None
         return None
+
+
+def extract_highlights(text: str, max_items: int = 3) -> list[str]:
+    """Split an extracted document excerpt into crisp highlightable sentences/clauses."""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    if not cleaned:
+        return []
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", cleaned) if len(s.strip()) >= 24]
+    if not sentences:
+        return [cleaned[:180]]
+    return [s[:190] for s in sentences[:max_items]]
 
 
 def _extract_json_object(raw: str) -> dict[str, Any] | None:

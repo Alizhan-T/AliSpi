@@ -65,11 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func setupHUDPanel() {
         let screenFrame = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let width: CGFloat = 620
-        let height: CGFloat = 175
+        let width: CGFloat = 940
+        let height: CGFloat = 620
         let origin = CGPoint(
             x: screenFrame.midX - width / 2,
-            y: screenFrame.maxY - height - 42
+            y: max(screenFrame.minY + 40, screenFrame.maxY - height - 38)
         )
 
         hudPanel = HUDPanel(

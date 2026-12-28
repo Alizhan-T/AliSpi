@@ -3,15 +3,31 @@ import Foundation
 enum SourceType: String, Codable, CaseIterable, Hashable {
     case github
     case video
+    case forum
+    case paper
     case article
 
     func label(lang: TargetLang) -> String {
         switch (self, lang) {
-        case (.github, _): return "GitHub"
+        case (.github, _): return "GitHub/AI"
         case (.video, .ru): return "Видео"
-        case (.video, .en): return "Video"
+        case (.video, .en): return "Videos"
+        case (.forum, .ru): return "Форумы"
+        case (.forum, .en): return "Forums"
+        case (.paper, .ru): return "Научка"
+        case (.paper, .en): return "Papers"
         case (.article, .ru): return "Статьи"
         case (.article, .en): return "Articles"
+        }
+    }
+
+    var shortGlyph: String {
+        switch self {
+        case .github: return "</>"
+        case .video: return "▶"
+        case .forum: return "⌘"
+        case .paper: return "∑"
+        case .article: return "≡"
         }
     }
 }
@@ -19,6 +35,12 @@ enum SourceType: String, Codable, CaseIterable, Hashable {
 enum TargetLang: String, Codable, CaseIterable {
     case ru
     case en
+}
+
+enum HUDViewMode: String, CaseIterable {
+    case split = "SPLIT"
+    case results = "RESULTS"
+    case compact = "COMPACT"
 }
 
 struct CrawlResultExtra: Codable, Equatable {
@@ -48,11 +70,13 @@ struct CrawlResultItem: Identifiable, Codable, Equatable {
     let originalSnippet: String
     let translatedTitle: String
     let translatedSnippet: String
+    let highlights: [String]?
+    let wave: Int?
     let meta: String
     let extra: CrawlResultExtra?
 
     enum CodingKeys: String, CodingKey {
-        case id, type, source, url, meta, extra
+        case id, type, source, url, meta, extra, highlights, wave
         case originalLang = "original_lang"
         case targetLang = "target_lang"
         case originalTitle = "original_title"
@@ -69,6 +93,39 @@ struct DiscoveredNodePayload: Codable {
     let source: String
     let url: String
     let title: String
+    let wave: Int?
+}
+
+struct LiveReadingSnapshot: Identifiable, Equatable {
+    let id: String
+    let source: String
+    let lang: String
+    let title: String
+    let excerpt: String
+    let highlights: [String]
+    let wave: Int
+    let url: String?
+}
+
+struct AskCitation: Identifiable, Codable, Equatable {
+    var id: String { "\(index)-\(url)" }
+    let index: String
+    let title: String
+    let source: String
+    let lang: String
+    let url: String
+}
+
+struct AskAnswerPayload: Codable, Equatable {
+    let question: String
+    let answer: String
+    let citations: [AskCitation]
+    let llmProvider: String
+
+    enum CodingKeys: String, CodingKey {
+        case question, answer, citations
+        case llmProvider = "llm_provider"
+    }
 }
 
 struct BackendConfigStatus: Codable {
@@ -84,6 +141,7 @@ struct BackendConfigStatus: Codable {
     var githubTokenConfigured: Bool = false
     var searxngConfigured: Bool = false
     var tavilyConfigured: Bool = false
+    var safeSearch: Bool = true
 
     enum CodingKeys: String, CodingKey {
         case llmProvider = "llm_provider"
@@ -98,5 +156,6 @@ struct BackendConfigStatus: Codable {
         case githubTokenConfigured = "github_token_configured"
         case searxngConfigured = "searxng_configured"
         case tavilyConfigured = "tavily_configured"
+        case safeSearch = "safe_search"
     }
 }

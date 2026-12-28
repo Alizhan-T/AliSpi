@@ -5,10 +5,16 @@ final class CrawlerClient: ObservableObject {
     @Published var isConnected: Bool = false
     @Published var isCrawling: Bool = false
     @Published var statusMessage: String = "Подключаюсь к локальному бэкенду..."
+    @Published var sessionId: String = ""
+    @Published var currentWave: Int = 1
+    @Published var followupQuery: String = ""
     @Published var expandedQueries: [String: String] = [:]
     @Published var langHits: [String: Int] = [:]
     @Published var results: [CrawlResultItem] = []
+    @Published var activeReading: LiveReadingSnapshot? = nil
     @Published var summary: String = ""
+    @Published var lastAskAnswer: AskAnswerPayload? = nil
+    @Published var isAsking: Bool = false
     @Published var elapsedSeconds: Double = 0
     @Published var logs: [String] = []
     @Published var backendStatus: BackendConfigStatus = BackendConfigStatus()
@@ -25,7 +31,7 @@ final class CrawlerClient: ObservableObject {
         self.baseURLString = "http://\(host):\(port)"
         self.wsURLString = "ws://\(host):\(port)/ws/crawl"
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForRequest = 20
         self.session = URLSession(configuration: cfg)
     }
 
@@ -38,9 +44,7 @@ final class CrawlerClient: ObservableObject {
         self.wsTask = task
         task.resume()
 
-        Task {
-            await fetchBackendConfig()
-        }
+        Task { await fetchBackendConfig() }
         receiveLoop(for: task)
     }
 
@@ -59,8 +63,7 @@ final class CrawlerClient: ObservableObject {
         do {
             let (data, resp) = try await session.data(from: url)
             if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
-                let decoded = try JSONDecoder().decode(BackendConfigStatus.self, from: data)
-                backendStatus = decoded
+                backendStatus = try JSONDecoder().decode(BackendConfigStatus.self, from: data)
                 isConnected = true
                 if !isCrawling {
                     statusMessage = providerLabel(lang: .ru)
@@ -85,7 +88,7 @@ final class CrawlerClient: ObservableObject {
                 isConnected = true
             }
         } catch {
-            pushLog("Не удалось обновить настройки бэкенда: \(error.localizedDescription)")
+            pushLog("! Не удалось обновить конфиг: \(error.localizedDescription)")
         }
     }
 
@@ -93,25 +96,28 @@ final class CrawlerClient: ObservableObject {
         query: String,
         targetLang: TargetLang,
         sources: Set<SourceType>,
-        languages: [String] = ["EN", "ZH", "JA", "DE", "KO", "RU"],
-        maxResults: Int = 12
+        languages: [String],
+        deepResearch: Bool,
+        maxResults: Int = 15
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        if wsTask == nil || !isConnected {
-            connect()
-        }
+        if wsTask == nil || !isConnected { connect() }
 
         results.removeAll()
         expandedQueries.removeAll()
         langHits.removeAll()
         summary = ""
+        followupQuery = ""
+        lastAskAnswer = nil
+        activeReading = nil
         elapsedSeconds = 0
+        currentWave = 1
         logs.removeAll()
         isCrawling = true
-        statusMessage = targetLang == .ru ? "Паук вылезает в сеть..." : "Deploying spider across the web..."
-        pushLog(targetLang == .ru ? "> Запускаю портал: «\(trimmed)»" : "> Opening portal: \"\(trimmed)\"")
+        statusMessage = targetLang == .ru ? "Паук пошёл по \(languages.count) языкам..." : "Spider hunting across \(languages.count) languages..."
+        pushLog("> PORTAL OPEN: \(trimmed)")
 
         spiderEngine?.startHunt(targetLang: targetLang)
 
@@ -120,38 +126,69 @@ final class CrawlerClient: ObservableObject {
             "query": trimmed,
             "target_lang": targetLang.rawValue,
             "languages": languages,
-            "sources": sources.isEmpty ? ["github", "video", "article"] : sources.map(\.rawValue),
-            "max_results": maxResults,
-            "deep_crawl": true
+            "sources": sources.isEmpty ? SourceType.allCases.map(\.rawValue) : sources.map(\.rawValue),
+            "max_results": deepResearch ? max(maxResults, 20) : maxResults,
+            "deep_crawl": true,
+            "deep_research": deepResearch
         ]
 
-        guard let data = try? JSONSerialization.data(withJSONObject: body),
-              let text = String(data: data, encoding: .utf8) else { return }
+        sendJSON(body)
+    }
 
-        wsTask?.send(.string(text)) { [weak self] err in
-            if let err {
-                Task { @MainActor in
-                    self?.isConnected = false
-                    self?.isCrawling = false
-                    self?.statusMessage = "Ошибка связи с бэкендом: \(err.localizedDescription)"
-                    self?.scheduleReconnect()
-                }
-            }
-        }
+    func askFollowUp(question: String, targetLang: TargetLang) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        isAsking = true
+        pushLog("> ASK: \(q)")
+        sendJSON([
+            "action": "ask",
+            "question": q,
+            "target_lang": targetLang.rawValue,
+            "session_id": sessionId
+        ])
+    }
+
+    func focusReading(on item: CrawlResultItem) {
+        activeReading = LiveReadingSnapshot(
+            id: item.id,
+            source: item.source,
+            lang: item.originalLang,
+            title: item.translatedTitle,
+            excerpt: item.translatedSnippet,
+            highlights: item.highlights ?? [],
+            wave: item.wave ?? 1,
+            url: item.url
+        )
     }
 
     func cancelCrawl() {
-        wsTask?.send(.string("{\"action\":\"cancel\"}")) { _ in }
+        sendJSON(["action": "cancel"])
         isCrawling = false
         spiderEngine?.recallToNest()
     }
 
     func providerLabel(lang: TargetLang) -> String {
         switch backendStatus.llmProvider {
-        case "gemini": return "Gemini API (\(backendStatus.geminiModel))"
-        case "openai": return "OpenAI-compat (\(backendStatus.openaiModel))"
+        case "gemini": return "Gemini (\(backendStatus.geminiModel))"
+        case "openai": return "OpenAI (\(backendStatus.openaiModel))"
         case "ollama": return "Ollama (\(backendStatus.ollamaModel))"
-        default: return lang == .ru ? "Zero-Key режим (бесплатно)" : "Zero-Key Mode (Free)"
+        default: return lang == .ru ? "Zero-Key · SafeSearch" : "Zero-Key · SafeSearch"
+        }
+    }
+
+    private func sendJSON(_ body: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: body),
+              let text = String(data: data, encoding: .utf8) else { return }
+        wsTask?.send(.string(text)) { [weak self] err in
+            if let err {
+                Task { @MainActor in
+                    self?.isConnected = false
+                    self?.isCrawling = false
+                    self?.isAsking = false
+                    self?.statusMessage = "Ошибка связи: \(err.localizedDescription)"
+                    self?.scheduleReconnect()
+                }
+            }
         }
     }
 
@@ -196,18 +233,23 @@ final class CrawlerClient: ObservableObject {
         switch event {
         case "portal_open":
             isCrawling = true
+            if let sid = dict["session_id"] as? String { sessionId = sid }
             let lang = (dict["target_lang"] as? String) == "en" ? TargetLang.en : .ru
-            statusMessage = lang == .ru ? "Портал открыт — ищу на 6 языках..." : "Portal open — hunting across 6 languages..."
+            statusMessage = lang == .ru ? "Портал открыт — сканирую мир..." : "Portal open — scanning global web..."
+
+        case "wave_started":
+            currentWave = dict["wave"] as? Int ?? 2
+            followupQuery = dict["query"] as? String ?? ""
+            spiderEngine?.triggerWavePulse()
+            pushLog("⚡ WAVE \(currentWave): \(followupQuery)")
 
         case "log":
-            if let msg = dict["message"] as? String {
-                pushLog("> \(msg)")
-            }
+            if let msg = dict["message"] as? String { pushLog("> \(msg)") }
 
         case "queries_expanded":
             if let queries = dict["queries"] as? [String: String] {
                 expandedQueries = queries
-                pushLog("✓ Переведено на \(queries.count) языков")
+                pushLog("✓ EXPANDED → \(queries.keys.sorted().joined(separator: "/"))")
             }
 
         case "node_discovered":
@@ -215,13 +257,30 @@ final class CrawlerClient: ObservableObject {
                let nodeData = try? JSONSerialization.data(withJSONObject: nodeObj),
                let node = try? JSONDecoder().decode(DiscoveredNodePayload.self, from: nodeData) {
                 spiderEngine?.addDiscoveredNode(node)
-                pushLog("• [\(node.lang)] \(node.source) — \(node.title.prefix(46))")
+                pushLog("• [W\(node.wave ?? 1)|\(node.lang)] \(node.source) — \(node.title.prefix(40))")
             }
 
         case "node_crawling":
-            if let id = dict["id"] as? String {
-                spiderEngine?.markNodeCrawling(id: id)
-            }
+            if let id = dict["id"] as? String { spiderEngine?.markNodeCrawling(id: id) }
+
+        case "node_reading":
+            let id = dict["id"] as? String ?? ""
+            let source = dict["source"] as? String ?? ""
+            let lang = dict["lang"] as? String ?? "EN"
+            let title = dict["title"] as? String ?? ""
+            let excerpt = dict["excerpt"] as? String ?? ""
+            let highlights = dict["highlights"] as? [String] ?? []
+            let wave = dict["wave"] as? Int ?? 1
+            activeReading = LiveReadingSnapshot(
+                id: id,
+                source: source,
+                lang: lang,
+                title: title,
+                excerpt: excerpt,
+                highlights: highlights,
+                wave: wave,
+                url: nil
+            )
 
         case "node_captured":
             if let resObj = dict["result"],
@@ -232,16 +291,14 @@ final class CrawlerClient: ObservableObject {
                     results.insert(item, at: 0)
                 }
                 langHits[item.originalLang, default: 0] += 1
-                pushLog("✓ [\(item.originalLang)→\(item.targetLang.rawValue.uppercased())] \(item.translatedTitle.prefix(46))")
+                focusReading(on: item)
+                pushLog("✓ [\(item.originalLang)→\(item.targetLang.rawValue.uppercased())] \(item.translatedTitle.prefix(42))")
             }
 
         case "summary_ready":
-            if let s = dict["summary"] as? String {
-                summary = s
-            }
-            if let e = dict["elapsed_seconds"] as? Double {
-                elapsedSeconds = e
-            }
+            if let s = dict["summary"] as? String { summary = s }
+            if let e = dict["elapsed_seconds"] as? Double { elapsedSeconds = e }
+            if let fq = dict["followup_query"] as? String, !fq.isEmpty { followupQuery = fq }
 
         case "crawl_complete":
             isCrawling = false
@@ -253,8 +310,18 @@ final class CrawlerClient: ObservableObject {
                 ? "Готово: \(total) источников за \(String(format: "%.1f", elapsed))с"
                 : "Done: \(total) sources in \(String(format: "%.1f", elapsed))s"
 
+        case "ask_answer":
+            isAsking = false
+            if let payloadObj = dict["payload"],
+               let pData = try? JSONSerialization.data(withJSONObject: payloadObj),
+               let ans = try? JSONDecoder().decode(AskAnswerPayload.self, from: pData) {
+                lastAskAnswer = ans
+                pushLog("✓ ASK READY (\(ans.citations.count) citations)")
+            }
+
         case "error":
             isCrawling = false
+            isAsking = false
             let msg = dict["message"] as? String ?? "Unknown error"
             let code = dict["code"] as? String ?? ""
             if code == "safety_blocked" {
@@ -271,8 +338,8 @@ final class CrawlerClient: ObservableObject {
 
     private func pushLog(_ line: String) {
         logs.append(line)
-        if logs.count > 4 {
-            logs.removeFirst(logs.count - 4)
+        if logs.count > 6 {
+            logs.removeFirst(logs.count - 6)
         }
     }
 }

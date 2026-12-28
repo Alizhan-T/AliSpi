@@ -1,0 +1,50 @@
+use_default_settings: true
+
+general:
+  instance_name: "Arachnid Local Metasearch"
+  enable_metrics: false
+
+search:
+  safe_search: 2
+  autocomplete: ""
+  default_lang: "all"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "arachnid-local-dev-change-me"
+  limiter: false
+  image_proxy: false
+
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: qwant
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: baidu
+    disabled: false
+  - name: yandex
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: github
+    disabled: false
+  - name: stackoverflow
+    disabled: false
+  - name: arxiv
+    disabled: false
+  - name: google scholar
+    disabled: false
+  - name: reddit
+    disabled: false
+  - name: youtube
+    disabled: false

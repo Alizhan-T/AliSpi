@@ -1,4 +1,4 @@
-"""Multilingual web, tech blog, paper, and knowledge search connectors."""
+"""Multilingual web & engineering blog connectors (10 languages + SearXNG 70+ engines)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,10 @@ DDG_REGIONS = {
     "ZH": "cn-zh",
     "DE": "de-de",
     "KO": "kr-kr",
+    "FR": "fr-fr",
+    "ES": "es-es",
+    "PT": "br-pt",
+    "IT": "it-it",
 }
 
 WIKI_SUBDOMAINS = {
@@ -29,6 +33,10 @@ WIKI_SUBDOMAINS = {
     "ZH": "zh",
     "DE": "de",
     "KO": "ko",
+    "FR": "fr",
+    "ES": "es",
+    "PT": "pt",
+    "IT": "it",
 }
 
 
@@ -45,33 +53,33 @@ async def search_web_multilingual(
     cfg: RuntimeConfig,
     expanded_queries: dict[str, str],
     limit: int = 6,
+    wave: int = 1,
 ) -> list[RawCandidate]:
-    """Run multilingual article/web search across available open engines in parallel."""
+    """Run multilingual web & tech blog search across open engines in parallel."""
     tasks: list = []
 
     if cfg.searxng_url:
-        for lang, q in list(expanded_queries.items())[:4]:
-            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=2))
+        for lang, q in list(expanded_queries.items())[:6]:
+            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=2, wave=wave))
     elif cfg.tavily_api_key:
-        for lang, q in list(expanded_queries.items())[:3]:
-            tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=2))
-    else:
-        # Zero-key multilingual stack: DuckDuckGo + Qiita (JA) + HN Algolia (EN) + arXiv + Wikipedia
         for lang, q in list(expanded_queries.items())[:4]:
-            tasks.append(_search_ddg_html(client, lang, q, per_lang=2))
+            tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=2, wave=wave))
+    else:
+        for lang, q in list(expanded_queries.items())[:6]:
+            tasks.append(_search_ddg_html(client, lang, q, per_lang=2, wave=wave))
 
         if "JA" in expanded_queries:
-            tasks.append(_search_qiita(client, expanded_queries["JA"], limit=2))
+            tasks.append(_search_qiita(client, expanded_queries["JA"], limit=2, wave=wave))
+        if "RU" in expanded_queries:
+            tasks.append(_search_habr_rss(client, expanded_queries["RU"], limit=2, wave=wave))
         if "EN" in expanded_queries:
-            tasks.append(_search_hn_algolia(client, expanded_queries["EN"], limit=2))
-            tasks.append(_search_arxiv(client, expanded_queries["EN"], limit=2))
-        for lang in ("ZH", "DE", "KO", "RU"):
+            tasks.append(_search_devto(client, expanded_queries["EN"], limit=2, wave=wave))
+        for lang in ("ZH", "DE", "KO", "FR", "ES", "PT", "IT", "RU"):
             if lang in expanded_queries:
-                tasks.append(_search_wikipedia(client, lang, expanded_queries[lang], limit=1))
+                tasks.append(_search_wikipedia(client, lang, expanded_queries[lang], limit=1, wave=wave))
 
     batches = await asyncio.gather(*tasks, return_exceptions=True)
 
-    # Interleave across languages so the results are truly multilingual
     by_lang: dict[str, list[RawCandidate]] = {}
     seen_urls: set[str] = set()
     for batch in batches:
@@ -81,9 +89,8 @@ async def search_web_multilingual(
             norm_url = cand.url.rstrip("/")
             if norm_url in seen_urls:
                 continue
-            # Skip github/youtube here since dedicated connectors handle them better
             dom = _domain_of(cand.url)
-            if "github.com" in dom or "youtube.com" in dom or "youtu.be" in dom:
+            if any(skip in dom for skip in ("github.com", "youtube.com", "youtu.be", "reddit.com", "stackoverflow.com")):
                 continue
             seen_urls.add(norm_url)
             by_lang.setdefault(cand.lang, []).append(cand)
@@ -113,6 +120,7 @@ async def _search_searxng(
     lang: str,
     query: str,
     per_lang: int = 2,
+    wave: int = 1,
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
     try:
@@ -128,6 +136,7 @@ async def _search_searxng(
             title = (item.get("title") or "").strip()
             if not url or not title:
                 continue
+            engine_name = item.get("engine") or "SearXNG"
             out.append(
                 RawCandidate(
                     id="sx-" + hashlib.md5(url.encode()).hexdigest()[:8],
@@ -137,8 +146,9 @@ async def _search_searxng(
                     url=url,
                     title=title,
                     snippet=(item.get("content") or "").strip(),
-                    meta=f"SearXNG · {lang}",
-                    extra={"tags": ["SearXNG", lang]},
+                    meta=f"SearXNG ({engine_name}) · {lang}",
+                    wave=wave,
+                    extra={"tags": ["SearXNG", engine_name, lang]},
                 )
             )
     except Exception:
@@ -152,6 +162,7 @@ async def _search_tavily(
     lang: str,
     query: str,
     per_lang: int = 2,
+    wave: int = 1,
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
     try:
@@ -175,8 +186,9 @@ async def _search_tavily(
                     source=_domain_of(url),
                     url=url,
                     title=title,
-                    snippet=(item.get("content") or "").strip()[:360],
+                    snippet=(item.get("content") or "").strip()[:420],
                     meta=f"Tavily · {lang}",
+                    wave=wave,
                     extra={"tags": ["Tavily", lang]},
                 )
             )
@@ -190,6 +202,7 @@ async def _search_ddg_html(
     lang: str,
     query: str,
     per_lang: int = 2,
+    wave: int = 1,
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
     try:
@@ -228,6 +241,7 @@ async def _search_ddg_html(
                     title=title,
                     snippet=snippet,
                     meta=f"Web · {lang}",
+                    wave=wave,
                     extra={"tags": [_domain_of(url), lang]},
                 )
             )
@@ -249,8 +263,7 @@ def _unwrap_ddg_url(href: str) -> str:
     return href
 
 
-async def _search_qiita(client: httpx.AsyncClient, query: str, limit: int = 2) -> list[RawCandidate]:
-    """Public Japanese engineering articles via Qiita API v2."""
+async def _search_qiita(client: httpx.AsyncClient, query: str, limit: int = 2, wave: int = 1) -> list[RawCandidate]:
     out: list[RawCandidate] = []
     try:
         resp = await client.get(
@@ -266,7 +279,7 @@ async def _search_qiita(client: httpx.AsyncClient, query: str, limit: int = 2) -
             if not url or not title:
                 continue
             body = re.sub(r"[#*`\n\r]+", " ", (item.get("body") or ""))
-            body = re.sub(r"\s+", " ", body).strip()[:320]
+            body = re.sub(r"\s+", " ", body).strip()[:420]
             likes = item.get("likes_count", 0)
             tags = [t.get("name", "") for t in (item.get("tags") or [])[:3] if t.get("name")]
             out.append(
@@ -279,6 +292,7 @@ async def _search_qiita(client: httpx.AsyncClient, query: str, limit: int = 2) -
                     title=title,
                     snippet=body,
                     meta=f"Qiita · ♥ {likes}",
+                    wave=wave,
                     extra={"tags": tags or ["Qiita", "JA"]},
                 )
             )
@@ -287,75 +301,80 @@ async def _search_qiita(client: httpx.AsyncClient, query: str, limit: int = 2) -
     return out
 
 
-async def _search_hn_algolia(client: httpx.AsyncClient, query: str, limit: int = 2) -> list[RawCandidate]:
-    """Search Hacker News stories via public Algolia API."""
+async def _search_habr_rss(client: httpx.AsyncClient, query: str, limit: int = 2, wave: int = 1) -> list[RawCandidate]:
+    """Search Russian engineering articles on Habr via public RSS search feed."""
     out: list[RawCandidate] = []
     try:
         resp = await client.get(
-            "https://hn.algolia.com/api/v1/search",
-            params={"query": query, "tags": "story", "hitsPerPage": limit + 2},
-            timeout=5.0,
+            "https://habr.com/ru/rss/search/",
+            params={"q": query, "order_by": "relevance", "target_type": "posts"},
+            headers={"User-Agent": "ArachnidCrawler/0.2"},
+            timeout=5.5,
         )
         if resp.status_code != 200:
             return out
-        for hit in resp.json().get("hits", []):
-            url = hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID')}"
-            title = (hit.get("title") or "").strip()
-            if not title:
+        root = ET.fromstring(resp.text)
+        for item in root.findall(".//item")[:limit]:
+            title = (item.findtext("title") or "").strip()
+            url = (item.findtext("link") or "").strip()
+            raw_desc = item.findtext("description") or ""
+            desc = BeautifulSoup(raw_desc, "html.parser").get_text(" ", strip=True)
+            desc = re.sub(r"\s+", " ", desc).strip()[:400]
+            if not url or not title:
                 continue
-            pts = hit.get("points") or 0
-            comments = hit.get("num_comments") or 0
             out.append(
                 RawCandidate(
-                    id="hn-" + hashlib.md5(url.encode()).hexdigest()[:8],
+                    id="hb-" + hashlib.md5(url.encode()).hexdigest()[:8],
                     type="article",
-                    lang="EN",
-                    source=_domain_of(url),
+                    lang="RU",
+                    source="habr.com",
                     url=url,
                     title=title,
-                    snippet=f"Hacker News discussion ({pts} points, {comments} comments): {title}",
-                    meta=f"HN · ▲ {pts} · 💬 {comments}",
-                    extra={"tags": ["HackerNews", f"{pts} pts"]},
+                    snippet=desc or title,
+                    meta="Habr · RU",
+                    wave=wave,
+                    extra={"tags": ["Habr", "RU"]},
                 )
             )
-            if len(out) >= limit:
-                break
     except Exception:
         pass
     return out
 
 
-async def _search_arxiv(client: httpx.AsyncClient, query: str, limit: int = 2) -> list[RawCandidate]:
-    """Search arXiv research papers via public Atom API."""
+async def _search_devto(client: httpx.AsyncClient, query: str, limit: int = 2, wave: int = 1) -> list[RawCandidate]:
+    """Search Dev.to technical articles using the primary keyword tag."""
     out: list[RawCandidate] = []
+    tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", query) if t.lower() not in {"the", "and", "for", "with", "how"}]
+    if not tokens:
+        return out
     try:
-        clean_q = re.sub(r"[^\w\s-]", " ", query).strip()
         resp = await client.get(
-            "https://export.arxiv.org/api/query",
-            params={"search_query": f"all:{clean_q}", "start": 0, "max_results": limit},
-            timeout=6.0,
+            "https://dev.to/api/articles",
+            params={"tag": tokens[0], "per_page": limit + 2, "top": 365},
+            timeout=5.0,
         )
         if resp.status_code != 200:
             return out
-        root = ET.fromstring(resp.text)
-        ns = {"a": "http://www.w3.org/2005/Atom"}
-        for entry in root.findall("a:entry", ns)[:limit]:
-            url = (entry.findtext("a:id", "", ns) or "").strip()
-            title = re.sub(r"\s+", " ", (entry.findtext("a:title", "", ns) or "")).strip()
-            summary = re.sub(r"\s+", " ", (entry.findtext("a:summary", "", ns) or "")).strip()[:340]
+        for art in resp.json()[:limit]:
+            url = art.get("url")
+            title = (art.get("title") or "").strip()
             if not url or not title:
                 continue
+            desc = (art.get("description") or "").strip()
+            reactions = art.get("positive_reactions_count") or 0
+            tags = (art.get("tag_list") or [])[:3]
             out.append(
                 RawCandidate(
-                    id="ax-" + hashlib.md5(url.encode()).hexdigest()[:8],
+                    id="dv-" + hashlib.md5(url.encode()).hexdigest()[:8],
                     type="article",
                     lang="EN",
-                    source="arxiv.org",
+                    source="dev.to",
                     url=url,
                     title=title,
-                    snippet=summary,
-                    meta="arXiv · Research Paper",
-                    extra={"tags": ["arXiv", "Paper"]},
+                    snippet=desc or title,
+                    meta=f"DEV · ♥ {reactions}",
+                    wave=wave,
+                    extra={"tags": tags or ["dev.to"]},
                 )
             )
     except Exception:
@@ -368,8 +387,8 @@ async def _search_wikipedia(
     lang: str,
     query: str,
     limit: int = 1,
+    wave: int = 1,
 ) -> list[RawCandidate]:
-    """Multilingual Wikipedia search for global knowledge coverage (ZH, DE, KO, RU, etc.)."""
     sub = WIKI_SUBDOMAINS.get(lang)
     if not sub:
         return []
@@ -385,7 +404,7 @@ async def _search_wikipedia(
                 "format": "json",
                 "utf8": 1,
             },
-            headers={"User-Agent": "Arachnid-Crawler/0.1 (https://github.com/Alizhan-T/crawler)"},
+            headers={"User-Agent": "Arachnid-Crawler/0.2 (https://github.com/Alizhan-T/crawler)"},
             timeout=5.0,
         )
         if resp.status_code != 200:
@@ -406,6 +425,7 @@ async def _search_wikipedia(
                     title=title,
                     snippet=snippet,
                     meta=f"Wikipedia · {lang}",
+                    wave=wave,
                     extra={"tags": ["Wikipedia", lang]},
                 )
             )

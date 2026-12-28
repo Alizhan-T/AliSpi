@@ -12,7 +12,7 @@ struct SpiderOverlayView: View {
                 guard engine.overlayEnabled else { return }
                 let portal = engine.portalPoint
 
-                // 1. Draw silk threads between portal and active/captured nodes
+                // 1. Laser-silk threads from portal to crawling/captured nodes
                 for node in engine.nodes where node.state == .captured || node.state == .crawling {
                     let col = engine.colorFor(node.type)
                     var path = Path()
@@ -20,12 +20,12 @@ struct SpiderOverlayView: View {
                     path.addLine(to: node.pos)
                     context.stroke(
                         path,
-                        with: .color(col.opacity(node.state == .crawling ? 0.8 : 0.42)),
-                        lineWidth: node.state == .crawling ? 2.2 : 1.3
+                        with: .color(col.opacity(node.state == .crawling ? 0.85 : 0.35)),
+                        lineWidth: node.state == .crawling ? 1.8 : 1.0
                     )
                 }
 
-                // Cross-web silk connecting captured nodes
+                // Cross-web constellation edges
                 let captured = engine.nodes.filter { $0.state == .captured }
                 if captured.count >= 2 {
                     var webPath = Path()
@@ -33,46 +33,43 @@ struct SpiderOverlayView: View {
                         webPath.move(to: captured[idx].pos)
                         webPath.addLine(to: captured[idx + 1].pos)
                     }
-                    context.stroke(webPath, with: .color(.white.opacity(0.18)), lineWidth: 1)
+                    context.stroke(webPath, with: .color(Color.white.opacity(0.14)), lineWidth: 0.8)
                 }
 
-                // 2. Draw shockwave ripples
+                // 2. Shockwave ripples
                 for rp in engine.ripples {
                     let rect = CGRect(x: rp.center.x - rp.radius, y: rp.center.y - rp.radius, width: rp.radius * 2, height: rp.radius * 2)
-                    context.stroke(Path(ellipseIn: rect), with: .color(rp.color.opacity(max(0, rp.alpha))), lineWidth: 2.2)
+                    context.stroke(Path(ellipseIn: rect), with: .color(rp.color.opacity(max(0, rp.alpha))), lineWidth: 1.8)
                 }
 
-                // 3. Draw Portal Iris anchored directly beneath the HUD window
+                // 3. Portal Iris anchored beneath HUD
                 if engine.nestOpen > 0.04 {
                     drawPortal(context: &context, center: portal, now: now)
                 }
 
-                // 4. Draw floating internet nodes
+                // 4. Discovered Web Nodes
                 for node in engine.nodes {
                     drawNode(context: &context, node: node, now: now)
                 }
 
-                // 5. Draw silk data packets zipping back to the portal
+                // 5. Reeling data packets
                 for pk in engine.packets where pk.t >= 0 && pk.t <= 1 {
                     let px = pk.from.x + (pk.to.x - pk.from.x) * pk.t
                     let py = pk.from.y + (pk.to.y - pk.from.y) * pk.t
-                    let glowRect = CGRect(x: px - 7, y: py - 7, width: 14, height: 14)
-                    context.fill(Path(ellipseIn: glowRect), with: .color(pk.color.opacity(0.32)))
-                    let coreRect = CGRect(x: px - 3.6, y: py - 3.6, width: 7.2, height: 7.2)
-                    context.fill(Path(ellipseIn: coreRect), with: .color(pk.color))
+                    context.fill(Path(ellipseIn: CGRect(x: px - 6, y: py - 6, width: 12, height: 12)), with: .color(pk.color.opacity(0.32)))
+                    context.fill(Path(ellipseIn: CGRect(x: px - 3, y: py - 3, width: 6, height: 6)), with: .color(.white))
                 }
 
-                // 6. Draw extraction spark particles
+                // 6. Spark particles
                 for pt in engine.particles {
                     let a = max(0, min(1, pt.life / pt.maxLife))
-                    let r = 2.6 * a + 0.8
-                    let rect = CGRect(x: pt.pos.x - r, y: pt.pos.y - r, width: r * 2, height: r * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(pt.color.opacity(a)))
+                    let r = 2.2 * a + 0.7
+                    context.fill(Path(ellipseIn: CGRect(x: pt.pos.x - r, y: pt.pos.y - r, width: r * 2, height: r * 2)), with: .color(pt.color.opacity(a)))
                 }
 
-                // 7. Draw procedural 8-leg IK spider(s) on top of everything
+                // 7. Wireframe Neon IK Spider(s)
                 for spider in engine.spiders where spider.mode != .hidden {
-                    drawSpider(context: &context, spider: spider, portal: portal)
+                    drawWireframeSpider(context: &context, spider: spider, portal: portal)
                 }
             }
         }
@@ -81,91 +78,81 @@ struct SpiderOverlayView: View {
     }
 
     private func drawPortal(context: inout GraphicsContext, center: CGPoint, now: TimeInterval) {
-        let r = 18 + engine.nestOpen * 7
-        let coreRect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-        context.fill(Path(ellipseIn: coreRect), with: .color(Color.black.opacity(0.78)))
-        context.stroke(
-            Path(ellipseIn: coreRect),
-            with: .color(Color(red: 0.49, green: 0.52, blue: 0.99).opacity(0.85)),
-            lineWidth: 2.4
-        )
+        let r = 16 + engine.nestOpen * 6
+        let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        context.fill(Path(ellipseIn: rect), with: .color(Color(red: 0.03, green: 0.04, blue: 0.07).opacity(0.86)))
+        context.stroke(Path(ellipseIn: rect), with: .color(Color(red: 1.0, green: 0.18, blue: 0.48).opacity(0.85)), lineWidth: 1.8)
 
-        let rot = now * (engine.isActive ? 2.6 : 0.7)
+        let rot = now * (engine.isActive ? 2.8 : 0.7)
         for i in 0..<6 {
             let startA = rot + Double(i) * (.pi / 3.0)
             var arc = Path()
-            arc.addArc(
-                center: center,
-                radius: r - 5.5,
-                startAngle: .radians(startA),
-                endAngle: .radians(startA + 0.55),
-                clockwise: false
-            )
-            context.stroke(arc, with: .color(Color(red: 0.49, green: 0.52, blue: 0.99).opacity(0.7)), lineWidth: 1.6)
+            arc.addArc(center: center, radius: r - 4.5, startAngle: .radians(startA), endAngle: .radians(startA + 0.5), clockwise: false)
+            context.stroke(arc, with: .color(Color(red: 0.13, green: 0.85, blue: 0.95).opacity(0.75)), lineWidth: 1.3)
         }
     }
 
     private func drawNode(context: inout GraphicsContext, node: WebNode, now: TimeInterval) {
         let scale = max(0.01, min(1.0, node.appearT))
-        let bob = sin(now * 3.0 + Double(node.pulsePhase)) * 2.5
+        let bob = sin(now * 3.0 + Double(node.pulsePhase)) * 2.0
         let center = CGPoint(x: node.pos.x, y: node.pos.y + bob)
-        let r: CGFloat = 19 * scale
+        let r: CGFloat = (node.wave == 2 ? 16 : 19) * scale
         let col = engine.colorFor(node.type)
 
-        // Outer halo
         if node.state == .crawling || node.state == .captured {
-            let hr = r + (node.state == .crawling ? 12 : 6)
+            let hr = r + (node.state == .crawling ? 12 : 5)
             context.fill(
                 Path(ellipseIn: CGRect(x: center.x - hr, y: center.y - hr, width: hr * 2, height: hr * 2)),
-                with: .color(col.opacity(node.state == .crawling ? 0.3 : 0.16))
+                with: .color(col.opacity(node.state == .crawling ? 0.28 : 0.14))
             )
         }
 
-        // Pill glass disc
         let discRect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-        context.fill(Path(ellipseIn: discRect), with: .color(Color(red: 0.08, green: 0.10, blue: 0.16).opacity(0.92)))
-        context.stroke(Path(ellipseIn: discRect), with: .color(col.opacity(0.95)), lineWidth: node.state == .crawling ? 2.8 : 1.9)
+        context.fill(Path(ellipseIn: discRect), with: .color(Color(red: 0.04, green: 0.05, blue: 0.09).opacity(0.92)))
+        context.stroke(Path(ellipseIn: discRect), with: .color(col), lineWidth: node.state == .crawling ? 2.4 : 1.5)
 
-        // Center glyph
-        let symbol = node.type == .github ? "</>" : (node.type == .video ? "▶" : "≡")
-        let glyphText = Text(symbol).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(col)
-        context.draw(glyphText, at: center, anchor: .center)
+        let glyph = Text(node.type.shortGlyph).font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundColor(col)
+        context.draw(glyph, at: center, anchor: .center)
 
-        // Language pill top-right
-        let badgeCenter = CGPoint(x: center.x + r * 0.8, y: center.y - r * 0.72)
-        let badgeRect = CGRect(x: badgeCenter.x - 12, y: badgeCenter.y - 8, width: 24, height: 16)
-        context.fill(Path(roundedRect: badgeRect, cornerRadius: 5), with: .color(col))
-        let langText = Text(node.lang).font(.system(size: 9.5, weight: .bold, design: .monospaced)).foregroundColor(.white)
-        context.draw(langText, at: badgeCenter, anchor: .center)
+        // Language pill
+        let badgeCenter = CGPoint(x: center.x + r * 0.82, y: center.y - r * 0.72)
+        context.fill(Path(roundedRect: CGRect(x: badgeCenter.x - 11, y: badgeCenter.y - 7.5, width: 22, height: 15), cornerRadius: 4), with: .color(col))
+        context.draw(Text(node.lang).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(.black), at: badgeCenter, anchor: .center)
 
-        // Domain / live translation pill underneath
+        // Highlight tag below
         let labelStr = node.state == .crawling
-            ? "\(node.lang) → \(engine.targetLang.rawValue.uppercased())..."
-            : node.source
-        let labelBg = CGRect(x: center.x - 48, y: center.y + r + 5, width: 96, height: 18)
-        context.fill(Path(roundedRect: labelBg, cornerRadius: 5), with: .color(Color.black.opacity(0.72)))
-        let domainText = Text(labelStr).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundColor(.white.opacity(0.92))
-        context.draw(domainText, at: CGPoint(x: center.x, y: center.y + r + 14), anchor: .center)
+            ? "\(node.lang)→\(engine.targetLang.rawValue.uppercased())"
+            : (node.wave == 2 ? "W2·\(node.source)" : node.source)
+        let bgRect = CGRect(x: center.x - 46, y: center.y + r + 4, width: 92, height: 16)
+        context.fill(Path(roundedRect: bgRect, cornerRadius: 4), with: .color(Color.black.opacity(0.78)))
+        context.draw(Text(labelStr).font(.system(size: 9.5, weight: .medium, design: .monospaced)).foregroundColor(.white.opacity(0.92)), at: CGPoint(x: center.x, y: center.y + r + 12), anchor: .center)
     }
 
-    private func drawSpider(context: inout GraphicsContext, spider: SpiderEntity, portal: CGPoint) {
+    /// Razor-thin neon wireframe IK spider matching the cyber-terminal aesthetic
+    private func drawWireframeSpider(context: inout GraphicsContext, spider: SpiderEntity, portal: CGPoint) {
         let s = spider.scale
+        let neon = spider.accentColor
 
-        // Silk dragline from spinneret back to portal
-        let tail = spider.localToWorld(fwd: -15 * s, side: 0)
+        // Subtle dragline silk back to portal
+        let tail = spider.localToWorld(fwd: -13 * s, side: 0)
         var dragline = Path()
         dragline.move(to: portal)
-        dragline.addQuadCurve(
-            to: tail,
-            control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 16)
-        )
-        context.stroke(
-            dragline,
-            with: .color(.white.opacity(0.24)),
-            style: StrokeStyle(lineWidth: 1.1, dash: [4, 5])
-        )
+        dragline.addQuadCurve(to: tail, control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 14))
+        context.stroke(dragline, with: .color(neon.opacity(0.22)), style: StrokeStyle(lineWidth: 0.9, dash: [3, 5]))
 
-        // 8 Articulated 2-Bone IK Legs
+        // Laser-scanner beam when chewing/highlighting a target node
+        if spider.mode == .chewing,
+           let tid = spider.targetNodeId,
+           let target = engine.nodes.first(where: { $0.id == tid }) {
+            let headTip = spider.localToWorld(fwd: 10 * s, side: 0)
+            var beam = Path()
+            beam.move(to: headTip)
+            beam.addLine(to: target.pos)
+            context.stroke(beam, with: .color(Color(red: 0.98, green: 0.82, blue: 0.18).opacity(0.9)), lineWidth: 2.2)
+            context.stroke(beam, with: .color(.white.opacity(0.8)), lineWidth: 0.9)
+        }
+
+        // 8 Razor-thin articulated neon wireframe IK legs
         for leg in spider.legs {
             let hip = spider.localToWorld(fwd: leg.cfg.hipFwd * s, side: leg.cfg.hipSide * s)
             let foot = leg.pos
@@ -174,117 +161,68 @@ struct SpiderOverlayView: View {
 
             let dx = foot.x - hip.x
             let dy = foot.y - hip.y
-            let rawDist = hypot(dx, dy)
-            let d = min(max(rawDist, 4), l1 + l2 - 0.5)
+            let d = min(max(hypot(dx, dy), 4), l1 + l2 - 0.5)
             let baseAng = atan2(dy, dx)
             let cosA = min(1, max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
             let alpha = acos(cosA)
 
             let bendDir: CGFloat = leg.cfg.idx < 2 ? -leg.cfg.side : leg.cfg.side
-            let kneeAng = baseAng + bendDir * alpha * 0.52
+            let kneeAng = baseAng + bendDir * alpha * 0.56
             let knee = CGPoint(
                 x: hip.x + cos(kneeAng) * (l1 * 0.92),
-                y: hip.y + sin(kneeAng) * (l1 * 0.92) - 5 * s - leg.lift * 0.65
+                y: hip.y + sin(kneeAng) * (l1 * 0.92) - 5.5 * s - leg.lift * 0.65
             )
             let liftedFoot = CGPoint(x: foot.x, y: foot.y - leg.lift)
 
-            // Drop shadow over desktop windows
-            var shadowPath = Path()
-            shadowPath.move(to: CGPoint(x: hip.x, y: hip.y + 5 * s))
-            shadowPath.addLine(to: CGPoint(x: knee.x, y: knee.y + 7 * s))
-            shadowPath.addLine(to: CGPoint(x: foot.x, y: foot.y + 2 * s))
-            context.stroke(
-                shadowPath,
-                with: .color(.black.opacity(0.38)),
-                style: StrokeStyle(lineWidth: 2.6 * s, lineCap: .round, lineJoin: .round)
-            )
+            // Outer neon glow pass
+            var legPath = Path()
+            legPath.move(to: hip)
+            legPath.addLine(to: knee)
+            legPath.addLine(to: liftedFoot)
+            context.stroke(legPath, with: .color(neon.opacity(0.32)), style: StrokeStyle(lineWidth: 4.0 * s, lineCap: .round, lineJoin: .round))
 
-            // Femur
-            var femur = Path()
-            femur.move(to: hip)
-            femur.addLine(to: knee)
-            context.stroke(
-                femur,
-                with: .color(Color(red: 0.82, green: 0.86, blue: 0.94)),
-                style: StrokeStyle(lineWidth: 2.8 * s, lineCap: .round)
-            )
+            // Sharp wireframe core
+            context.stroke(legPath, with: .color(neon), style: StrokeStyle(lineWidth: 1.55 * s, lineCap: .round, lineJoin: .round))
 
-            // Tibia / tarsus
-            var tibia = Path()
-            tibia.move(to: knee)
-            tibia.addLine(to: liftedFoot)
-            context.stroke(
-                tibia,
-                with: .color(Color(red: 0.72, green: 0.77, blue: 0.87)),
-                style: StrokeStyle(lineWidth: 1.9 * s, lineCap: .round)
-            )
-
-            // Glowing knee joint
-            let kr = 2.0 * s
-            context.fill(Path(ellipseIn: CGRect(x: knee.x - kr, y: knee.y - kr, width: kr * 2, height: kr * 2)), with: .color(spider.accentColor))
+            // Glowing joint nodes (hip, knee, tarsus tip)
+            for (pt, rad, col) in [(knee, 2.3 * s, Color.white), (liftedFoot, 1.7 * s, neon)] {
+                context.fill(Path(ellipseIn: CGRect(x: pt.x - rad, y: pt.y - rad, width: rad * 2, height: rad * 2)), with: .color(col))
+            }
         }
 
-        // Spider body in local rotated space
+        // Minimalist skeletal wireframe body
         context.drawLayer { layerCtx in
             layerCtx.translateBy(x: spider.pos.x, y: spider.pos.y)
             layerCtx.rotate(by: .radians(spider.angle))
 
-            let breath = sin(spider.bobPhase) * 0.65 * s
+            let breath = sin(spider.bobPhase) * 0.5 * s
 
-            // Body drop shadow
-            layerCtx.fill(
-                Path(ellipseIn: CGRect(x: -18 * s, y: -4.5 * s, width: 22 * s, height: 16 * s)),
-                with: .color(.black.opacity(0.4))
-            )
+            // Wireframe diamond abdomen
+            var abd = Path()
+            abd.move(to: CGPoint(x: -2 * s, y: 0))
+            abd.addLine(to: CGPoint(x: (-8 - breath * 0.3) * s, y: -6.5 * s))
+            abd.addLine(to: CGPoint(x: (-16.5 - breath * 0.5) * s, y: 0))
+            abd.addLine(to: CGPoint(x: (-8 - breath * 0.3) * s, y: 6.5 * s))
+            abd.closeSubpath()
+            layerCtx.fill(abd, with: .color(Color(red: 0.04, green: 0.05, blue: 0.09).opacity(0.88)))
+            layerCtx.stroke(abd, with: .color(neon), lineWidth: 1.6 * s)
 
-            // Twitching pedipalps / mandibles
-            let jawSpread: CGFloat = spider.mode == .chewing ? (0.38 + abs(sin(spider.bobPhase * 1.4)) * 0.45) : 0.18
-            for side in [-1.0, 1.0] as [CGFloat] {
-                var jaw = Path()
-                jaw.move(to: CGPoint(x: 9 * s, y: side * 3 * s))
-                jaw.addQuadCurve(
-                    to: CGPoint(x: 16 * s, y: side * (2 + jawSpread * 2.2) * s),
-                    control: CGPoint(x: 14.5 * s, y: side * (5 + jawSpread * 6) * s)
-                )
-                layerCtx.stroke(jaw, with: .color(spider.accentColor), style: StrokeStyle(lineWidth: 2.2 * s, lineCap: .round))
-            }
+            // Spine strut inside abdomen
+            var spine = Path()
+            spine.move(to: CGPoint(x: -16 * s, y: 0))
+            spine.addLine(to: CGPoint(x: 9 * s, y: 0))
+            layerCtx.stroke(spine, with: .color(neon.opacity(0.65)), lineWidth: 1.1 * s)
 
-            // Abdomen
-            let abdRect = CGRect(
-                x: (-19.5 - breath * 0.4) * s,
-                y: (-8.2 - breath * 0.2) * s,
-                width: (21.5 + breath * 0.6) * s,
-                height: (16.4 + breath * 0.4) * s
-            )
-            layerCtx.fill(Path(ellipseIn: abdRect), with: .color(Color(red: 0.11, green: 0.14, blue: 0.22)))
-            layerCtx.stroke(Path(ellipseIn: abdRect), with: .color(Color.white.opacity(0.35)), lineWidth: 1.3 * s)
+            // Wireframe head hexagon
+            let headRect = CGRect(x: -2 * s, y: -5 * s, width: 11 * s, height: 10 * s)
+            layerCtx.fill(Path(ellipseIn: headRect), with: .color(Color(red: 0.04, green: 0.05, blue: 0.09).opacity(0.92)))
+            layerCtx.stroke(Path(ellipseIn: headRect), with: .color(neon), lineWidth: 1.6 * s)
 
-            // Cyber chevron stripes on abdomen
-            var chev = Path()
-            chev.move(to: CGPoint(x: -5 * s, y: -3.6 * s))
-            chev.addLine(to: CGPoint(x: -9.5 * s, y: 0))
-            chev.addLine(to: CGPoint(x: -5 * s, y: 3.6 * s))
-            chev.move(to: CGPoint(x: -10.5 * s, y: -2.8 * s))
-            chev.addLine(to: CGPoint(x: -14.5 * s, y: 0))
-            chev.addLine(to: CGPoint(x: -10.5 * s, y: 2.8 * s))
-            layerCtx.stroke(chev, with: .color(spider.accentColor), style: StrokeStyle(lineWidth: 1.9 * s, lineCap: .round, lineJoin: .round))
-
-            // Cephalothorax (head)
-            let headRect = CGRect(x: -3 * s, y: -6.5 * s, width: 15 * s, height: 13 * s)
-            layerCtx.fill(Path(ellipseIn: headRect), with: .color(Color(red: 0.13, green: 0.17, blue: 0.27)))
-            layerCtx.stroke(Path(ellipseIn: headRect), with: .color(Color.white.opacity(0.35)), lineWidth: 1.3 * s)
-
-            // 4 Glowing Spider Eyes
-            let eyeCol = spider.mode == .chewing ? Color(red: 0.98, green: 0.28, blue: 0.34) : spider.accentColor
-            let eyes: [(CGFloat, CGFloat, CGFloat)] = [
-                (9.8, -2.4, 1.8),
-                (9.8,  2.4, 1.8),
-                (8.2, -4.6, 1.2),
-                (8.2,  4.6, 1.2)
-            ]
-            for (ex, ey, er) in eyes {
-                let glow = CGRect(x: (ex - er * 1.9) * s, y: (ey - er * 1.9) * s, width: er * 3.8 * s, height: er * 3.8 * s)
-                layerCtx.fill(Path(ellipseIn: glow), with: .color(eyeCol.opacity(0.42)))
+            // 4 glowing cyber-eyes
+            let eyeCol = spider.mode == .chewing ? Color(red: 0.98, green: 0.82, blue: 0.18) : Color.white
+            for (ex, ey, er) in [(7.8, -2.0, 1.5), (7.8, 2.0, 1.5), (6.4, -3.8, 1.0), (6.4, 3.8, 1.0)] as [(CGFloat, CGFloat, CGFloat)] {
+                let glow = CGRect(x: (ex - er * 2) * s, y: (ey - er * 2) * s, width: er * 4 * s, height: er * 4 * s)
+                layerCtx.fill(Path(ellipseIn: glow), with: .color(neon.opacity(0.45)))
                 let dot = CGRect(x: (ex - er) * s, y: (ey - er) * s, width: er * 2 * s, height: er * 2 * s)
                 layerCtx.fill(Path(ellipseIn: dot), with: .color(eyeCol))
             }

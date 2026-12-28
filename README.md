@@ -1,44 +1,46 @@
-# 🕷️ Arachnid — Multilingual Desktop Spider Crawler
+# 🕷️ Arachnid v0.2 — Multilingual Deep Research Spider Crawler
 
-An open-source **multilingual web, GitHub & video crawler** with a **native macOS SwiftUI overlay** where a procedural 8-legged IK spider (or a 3-spider swarm) literally crawls out of a floating search portal across your desktop windows while searching the internet in **EN, ZH, JA, DE, KO, and RU** and translating every result into **Russian or English**.
+An open-source **10-language global research crawler** with a **native macOS cyber-terminal & desktop spider overlay** (`SwiftUI` + `AppKit`), where a razor-thin neon **wireframe 8-legged IK spider** (or a **Swarm ×3**) literally crawls out of your floating search portal across your desktop windows, grows a live **Knowledge Graph**, and highlights real extracted lines from **GitHub, Hugging Face, YouTube, Bilibili, Reddit, Stack Overflow, Hacker News, arXiv, OpenAlex, Qiita, Habr, Dev.to, Wikipedia, and 70+ SearXNG engines** — translating everything into **Russian or English**.
 
-Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK (Bring Your Own Key)** support for **Gemini, OpenAI, OpenRouter, Ollama, GitHub Token, SearXNG, and Tavily**.
+Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** support for **Gemini, OpenAI, OpenRouter, Ollama, GitHub Token, SearXNG, and Tavily**.
 
 ---
 
-## Features
+## What's New in v0.2
 
-- **Native macOS Desktop Overlay (`SwiftUI` + `AppKit`, macOS 14+)**
-  - Click-through full-screen transparent overlay (`ignoresMouseEvents = true`) — spiders crawl right over your real apps without blocking clicks.
-  - Procedural **8-legged 2-bone Inverse Kinematics** spider animation with alternating tetrapod gait, glowing eyes tracking targets/cursor, silk draglines, and data packets reeling back to your floating HUD portal.
-  - **1 Spider** or **Swarm ×3** mode + Menu Bar controller.
-- **Multilingual Real-Time Backend (`Python` + `FastAPI` + `WebSockets`)**
-  - Expands your query in parallel across **EN, ZH, JA, DE, KO, RU**.
-  - **GitHub Connector:** Searches repositories via GitHub REST API and reads `README.md` excerpts + clone commands.
-  - **YouTube Connector:** Searches multilingual videos and extracts real captions/timestamps when available (zero API key required).
-  - **Global Web & Tech Connectors:** DuckDuckGo multi-region search, Qiita (Japanese engineering), Hacker News (Algolia), arXiv (research papers), multilingual Wikipedia, plus optional **SearXNG** / **Tavily** and live HTML content extraction.
-  - **Instant Translation & Cross-Lingual Synthesis:** Works out of the box with zero API keys, and upgrades automatically when you configure Gemini, OpenAI/OpenRouter, or local Ollama via `.env` or the in-app Settings sheet.
+- **Neon Wireframe IK Spider Overlay:** Sleek skeletal 8-legged IK spider(s) crawling click-through (`ignoresMouseEvents = true`) across your real macOS windows with laser-scanner beams, speed control (`1x / 2x / 4x`), and **1 Spider / Swarm ×3**.
+- **Cyber-Terminal Split Workspace (`SPLIT | RESULTS | COMPACT`):**
+  - **Left Pane (`KnowledgeGraphView`):** Live constellation graph growing from `Query → Languages → Wave 1 & Wave 2 Sources` + amber monospace live terminal log.
+  - **Right Pane (`LiveReaderView`):** Live document text reader where a mini wireframe spider crawls across real READMEs, transcripts, Reddit threads, and papers, snapping neon yellow & hot-pink highlights onto key extracted clauses.
+- **12+ Open-Web Sources & 10 Languages (`EN, ZH, JA, KO, DE, RU, FR, ES, PT, IT`):**
+  - **GitHub / AI:** GitHub Search API (+ `README.md`) & **Hugging Face Hub** models
+  - **Videos:** **YouTube** multilingual search (+ real CC captions & timestamps) & **Bilibili** (ZH)
+  - **Forums:** **Reddit** (SafeSearch), **Stack Overflow**, & **Hacker News**
+  - **Papers:** **OpenAlex** (250M+ global works) & **arXiv**
+  - **Articles:** Multi-region **DuckDuckGo** (`kp=1`), **Qiita** (JA), **Habr** (RU), **Dev.to**, **Wikipedia** (10 langs), plus optional **SearXNG (70+ engines)** & **Tavily**
+- **Deep Research (`DEEP ×2`):** 2-wave multi-hop spider — Wave 1 analyzes discovered findings, plans a follow-up deep-dive query, and launches Wave 2 automatically.
+- **Ask Results (`POST /api/ask` & HUD bottom bar):** Ask follow-up questions grounded in everything the spider just crawled, with clickable `[1]`, `[2]` source citations.
 
 ---
 
 ## Architecture
 
 ```text
-┌──────────────────────────────────────────────────────────┐
-│  macOS Native App (SwiftUI + AppKit)                     │
-│  • Floating Glass Search HUD + Results Drawer            │
-│  • Full-Screen Transparent IK Spider Overlay (60–120fps) │
-└───────────────────────────▲──────────────────────────────┘
-                            │ WebSocket (ws://127.0.0.1:8765/ws/crawl)
-                            ▼
-┌──────────────────────────────────────────────────────────┐
-│  Python Async Backend (FastAPI + httpx + asyncio)        │
-│  1. Query Expansion (EN · ZH · JA · DE · KO · RU)        │
-│  2. Parallel Discovery (GitHub · YouTube · Web · Qiita   │
-│     · Hacker News · arXiv · Wikipedia · SearXNG)         │
-│  3. Deep Crawl (README · Video CC · Clean HTML)          │
-│  4. Translation & Synthesis (Zero-Key or BYOK LLM)       │
-└──────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│  macOS Native App (SwiftUI + AppKit, macOS 14+)                    │
+│  • Split Terminal: Knowledge Graph + Wireframe Live Reader + Ask   │
+│  • Full-Screen Transparent Wireframe IK Spider Overlay (60–120fps) │
+└───────────────────────────────▲────────────────────────────────────┘
+                                │ WebSocket (ws://127.0.0.1:8765/ws/crawl)
+                                ▼
+┌────────────────────────────────────────────────────────────────────┐
+│  Python Async Backend v0.2 (FastAPI + httpx + asyncio)             │
+│  1. Safety Guard + 6/10-Language Query Expansion                   │
+│  2. Wave 1 Discovery (GitHub, HF, YouTube, Bilibili, Reddit, SO,   │
+│     HN, OpenAlex, arXiv, DDG, Qiita, Habr, Dev.to, Wiki, SearXNG)  │
+│  3. Deep Crawl + Live Highlight Extraction + Translation           │
+│  4. Optional Wave 2 Deep Research + Cross-Lingual Synthesis + Ask  │
+└────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -52,19 +54,14 @@ chmod +x run.sh
 ./run.sh
 ```
 
-`run.sh` automatically creates a Python `.venv`, installs backend dependencies, launches the FastAPI server on `127.0.0.1:8765`, builds the SwiftUI macOS overlay, and starts **Arachnid**.
+`run.sh` automatically creates a Python `.venv`, installs backend dependencies, starts FastAPI on `127.0.0.1:8765`, compiles the SwiftUI macOS overlay, and launches **Arachnid**.
 
-### Run Backend Only (REST / WebSocket API)
+### Optional: Unlock 70+ Global Search Engines with Local SearXNG
 
 ```bash
-cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python run_server.py
+./scripts/start_searxng.sh
+# Then set SEARXNG_URL=http://127.0.0.1:8080 in .env (or in Arachnid Settings)
 ```
-
-Interactive OpenAPI docs: `http://127.0.0.1:8765/docs`
 
 ### Run Backend Tests
 
@@ -83,21 +80,21 @@ Copy `.env.example` to `.env` (or open the gear icon inside the macOS HUD):
 cp .env.example .env
 ```
 
-Supported providers (all optional):
+Supported optional providers:
 - `GEMINI_API_KEY` — Google Gemini (`gemini-2.5-flash`)
 - `OPENAI_API_KEY` + `OPENAI_BASE_URL` — OpenAI, OpenRouter, Groq, DeepSeek, etc.
 - `OLLAMA_MODEL` + `OLLAMA_URL` — 100% local offline LLM
 - `GITHUB_TOKEN` — higher GitHub API rate limits
 - `SEARXNG_URL` / `TAVILY_API_KEY` — custom web search backends
+- `BLOCKED_DOMAINS` — extra comma-separated domains to exclude
 
 ---
 
 ## Safety & Responsible Use
 
 Arachnid is built for **constructive learning, engineering, and research**:
-- **Strict SafeSearch** is enforced on web search connectors (`kp=1` on DuckDuckGo, `safesearch=2` on SearXNG).
+- **Strict SafeSearch** is enforced on web search connectors (`kp=1` on DuckDuckGo, `safesearch=2` on SearXNG, `include_over_18=off` on Reddit).
 - **Pre-crawl query guardrails & domain filtering** (`backend/arachnid/safety.py`) block harmful, illegal, darknet (`.onion`/`.i2p`), and adult/NSFW queries and domains before crawling.
-- You can extend the domain blocklist via `BLOCKED_DOMAINS` in `.env`.
 - Everything runs locally on `127.0.0.1` — your queries, screen, and optional BYOK API keys stay on your machine.
 
 ### Disclaimer

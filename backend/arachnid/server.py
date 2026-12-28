@@ -1,4 +1,4 @@
-"""FastAPI + WebSocket server driving the native macOS spider overlay and REST clients."""
+"""FastAPI + WebSocket server v0.2 driving the macOS wireframe spider, Knowledge Graph & Ask Results."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ from fastapi.responses import HTMLResponse
 from . import __version__
 from .config import ConfigUpdateRequest, config
 from .engine import CrawlEngine
-from .models import CrawlRequest, CrawlResponse
+from .models import AskRequest, AskResponse, CrawlRequest, CrawlResponse
 from .safety import check_query_safety
 
 app = FastAPI(
     title="Arachnid Multilingual Crawler API",
     version=__version__,
-    description="Open-source multilingual web, GitHub & video crawler with real-time WebSocket event streaming.",
+    description="Open-source 10-language web, GitHub, video, forum & paper crawler with Deep Research and Ask Results.",
 )
 
 app.add_middleware(
@@ -30,10 +30,10 @@ app.add_middleware(
 @app.get("/", response_class=HTMLResponse)
 async def root() -> str:
     return (
-        "<html><body style='font-family:system-ui;background:#0b0f17;color:#f1f5f9;padding:32px'>"
-        "<h1>🕷️ Arachnid Crawler Backend</h1>"
-        "<p>Status: <b>running</b> · WebSocket: <code>ws://127.0.0.1:8765/ws/crawl</code> · "
-        "REST docs: <a href='/docs' style='color:#818cf8'>/docs</a></p>"
+        "<html><body style='font-family:ui-monospace,monospace;background:#07090f;color:#e2e8f0;padding:32px'>"
+        "<h1>🕷️ Arachnid Crawler Backend v0.2</h1>"
+        "<p>Status: <b style='color:#10b981'>running</b> · WebSocket: <code>ws://127.0.0.1:8765/ws/crawl</code> · "
+        "REST docs: <a href='/docs' style='color:#38bdf8'>/docs</a></p>"
         "</body></html>"
     )
 
@@ -68,11 +68,21 @@ async def crawl_rest(req: CrawlRequest) -> CrawlResponse:
     return await engine.run(req)
 
 
+@app.post("/api/ask", response_model=AskResponse)
+async def ask_rest(req: AskRequest) -> AskResponse:
+    verdict = check_query_safety(req.question)
+    if not verdict.allowed:
+        raise HTTPException(status_code=400, detail=verdict.message(req.target_lang))
+    engine = CrawlEngine(config)
+    return await engine.ask(req.question, req.target_lang, session_id=req.session_id)
+
+
 @app.websocket("/ws/crawl")
 async def crawl_ws(ws: WebSocket) -> None:
     await ws.accept()
     engine = CrawlEngine(config)
     current_task: asyncio.Task | None = None
+    last_session_id = ""
 
     try:
         while True:
@@ -89,7 +99,16 @@ async def crawl_ws(ws: WebSocket) -> None:
                 await ws.send_json({"event": "pong"})
                 continue
 
-            # Cancel any previous in-flight crawl for this socket
+            if action == "ask":
+                question = str(payload.get("question", "")).strip()
+                t_lang = payload.get("target_lang", config.default_target_lang)
+                sid = str(payload.get("session_id", "") or last_session_id)
+                if not question:
+                    continue
+                ans = await engine.ask(question, t_lang, session_id=sid)
+                await ws.send_json({"event": "ask_answer", "payload": ans.model_dump()})
+                continue
+
             if current_task and not current_task.done():
                 current_task.cancel()
 
@@ -98,15 +117,19 @@ async def crawl_ws(ws: WebSocket) -> None:
                     query=str(payload.get("query", "")).strip(),
                     target_lang=payload.get("target_lang", config.default_target_lang),
                     languages=payload.get("languages") or config.default_languages,
-                    sources=payload.get("sources") or ["github", "video", "article"],
-                    max_results=int(payload.get("max_results", 12)),
+                    sources=payload.get("sources") or ["github", "video", "forum", "paper", "article"],
+                    max_results=int(payload.get("max_results", 15)),
                     deep_crawl=bool(payload.get("deep_crawl", True)),
+                    deep_research=bool(payload.get("deep_research", False)),
                 )
             except Exception as exc:
                 await ws.send_json({"event": "error", "message": f"Invalid request: {exc}"})
                 continue
 
             async def _emit(evt: dict) -> None:
+                nonlocal last_session_id
+                if evt.get("session_id"):
+                    last_session_id = str(evt["session_id"])
                 await ws.send_json(evt)
 
             async def _run_crawl() -> None:
