@@ -31,6 +31,35 @@ async def _noop_emit(_event: dict[str, Any]) -> None:
     return None
 
 
+class ProgressReporter:
+    """Turns crawl stages into one overall fraction that never goes backwards."""
+
+    def __init__(self, send: EventEmitter, waves: int = 1) -> None:
+        self._send = send
+        self._span = 0.75 / waves
+        self._best = 0.0
+
+    async def report(self, stage: str, done: int = 0, total: int = 0, wave: int = 1) -> None:
+        part = done / total if total else 0.0
+        base = self._span * (wave - 1)
+        fraction = {
+            "search": base + self._span * 0.35 * part,
+            "read": base + self._span * (0.35 + 0.65 * part),
+            "summary": 0.76,
+            "save": 0.80,
+            "video": 0.80 + 0.19 * part,
+        }[stage]
+        self._best = max(self._best, fraction)
+        await self._send({
+            "event": "progress",
+            "stage": stage,
+            "done": done,
+            "total": total,
+            "wave": wave,
+            "fraction": round(self._best, 3),
+        })
+
+
 class SessionMemory:
     """In-memory ring buffer storing recent crawl sessions for follow-up Ask Results Q&A."""
 
@@ -98,9 +127,12 @@ class CrawlEngine:
 
         async with httpx.AsyncClient(follow_redirects=True, timeout=self.cfg.http_timeout) as client:
             translator = TranslatorSynthesizer(self.cfg, client)
+            progress = ProgressReporter(send, waves=2 if req.deep_research and not req.browser_mode else 1)
 
             if req.browser_mode:
-                return await self._run_browser(client, translator, req, send, session_id, started)
+                return await self._run_browser(client, translator, req, send, session_id, started, progress)
+
+            await progress.report("search")
 
             # 1. Expand query across requested languages in parallel
             await send({
@@ -135,6 +167,7 @@ class CrawlEngine:
                 candidates=wave1_candidates,
                 req=req,
                 send=send,
+                progress=progress,
             )
             all_results.extend(wave1_results)
 
@@ -143,6 +176,7 @@ class CrawlEngine:
                 followup_query = await translator.plan_followup_query(req.query, wave1_results)
                 if followup_query and check_query_safety(followup_query, safe_search=self.cfg.safe_search).allowed:
                     waves_completed = 2
+                    await progress.report("search", wave=2)
                     await send({
                         "event": "wave_started",
                         "wave": 2,
@@ -173,11 +207,12 @@ class CrawlEngine:
                         candidates=wave2_candidates,
                         req=req,
                         send=send,
+                        progress=progress,
                     )
                     all_results.extend(wave2_results)
 
             return await self._finish(
-                translator, req, send, session_id, started, expanded, all_results, waves_completed, followup_query
+                translator, req, send, session_id, started, expanded, all_results, waves_completed, followup_query, progress
             )
 
     async def _run_browser(
@@ -188,6 +223,7 @@ class CrawlEngine:
         send: EventEmitter,
         session_id: str,
         started: float,
+        progress: ProgressReporter,
     ) -> CrawlResponse:
         """Browser Mode: search in real browser windows and read a small number of pages."""
 
@@ -200,8 +236,15 @@ class CrawlEngine:
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
 
         async with BrowserSession(self.cfg, _log, send) as browser:
-            candidates = await browser.discover(req.query, max_pages=max_pages, max_videos=max_videos)
-            results = await self._crawl_candidates(client, translator, candidates, req, send, read_page=browser.read)
+            candidates = await browser.discover(
+                req.query,
+                max_pages=max_pages,
+                max_videos=max_videos,
+                on_progress=lambda done, total: progress.report("search", done, total),
+            )
+            results = await self._crawl_candidates(
+                client, translator, candidates, req, send, read_page=browser.read, progress=progress
+            )
 
         await send({"event": "browsers_closed"})
 
@@ -215,7 +258,9 @@ class CrawlEngine:
                 known.add(video.url)
                 embedded.append(video)
         results += await self._crawl_candidates(client, translator, embedded, req, send)
-        return await self._finish(translator, req, send, session_id, started, queries, results, 1, "")
+        return await self._finish(
+            translator, req, send, session_id, started, queries, results, 1, "", progress, browser.skipped_engines
+        )
 
     async def _finish(
         self,
@@ -228,11 +273,14 @@ class CrawlEngine:
         all_results: list[CrawlResult],
         waves_completed: int,
         followup_query: str,
+        progress: ProgressReporter,
+        skipped: list[str] | None = None,
     ) -> CrawlResponse:
         # Save in session memory for instant Ask Results follow-up Q&A
         session_memory.save(session_id, all_results)
 
         # 4. Synthesize cross-lingual summary
+        await progress.report("summary")
         summary = await translator.synthesize_summary(
             req.query, req.target_lang, all_results, waves=waves_completed
         )
@@ -240,7 +288,10 @@ class CrawlEngine:
         # 5. Auto-export into organized local Desktop folder (+ optional MP4 downloads)
         export_path = ""
         videos_downloaded = 0
+        video_failures: list[dict[str, str]] = []
+        save_error = ""
         if req.save_to_folder and all_results:
+            await progress.report("save")
             await send({
                 "event": "log",
                 "message": (
@@ -260,7 +311,9 @@ class CrawlEngine:
                     summary=summary,
                     results=all_results,
                     download_videos=req.download_videos,
+                    on_video=lambda done, total: progress.report("video", done, total),
                 )
+                video_failures = exp["video_failures"]
                 export_path = exp["export_path"]
                 videos_downloaded = exp["videos_downloaded"]
                 await send({
@@ -270,6 +323,7 @@ class CrawlEngine:
                     "videos_downloaded": videos_downloaded,
                 })
             except Exception as exc:
+                save_error = str(exc)[:160] or type(exc).__name__
                 await send({
                     "event": "log",
                     "message": f"Не удалось сохранить папку: {exc}" if req.target_lang == "ru" else f"Export failed: {exc}",
@@ -293,6 +347,11 @@ class CrawlEngine:
             "event": "crawl_complete",
             "session_id": session_id,
             "total": len(all_results),
+            "pages": sum(r.type != "video" for r in all_results),
+            "videos": sum(r.type == "video" for r in all_results),
+            "video_failures": video_failures,
+            "skipped_sources": skipped or [],
+            "save_error": save_error,
             "waves_completed": waves_completed,
             "export_path": export_path,
             "videos_downloaded": videos_downloaded,
@@ -396,6 +455,7 @@ class CrawlEngine:
         req: CrawlRequest,
         send: EventEmitter,
         read_page: Callable[[RawCandidate], Awaitable[RawCandidate]] | None = None,
+        progress: ProgressReporter | None = None,
     ) -> list[CrawlResult]:
         for cand in candidates:
             await send({
@@ -414,6 +474,9 @@ class CrawlEngine:
         crawl_sem = asyncio.Semaphore(6)
         results: list[CrawlResult] = []
         lock = asyncio.Lock()
+        wave = candidates[0].wave if candidates else 1
+        if progress and candidates:
+            await progress.report("read", 0, len(candidates), wave)
 
         async def _process(cand: RawCandidate) -> None:
             async with crawl_sem:
@@ -493,6 +556,8 @@ class CrawlEngine:
                     "event": "node_captured",
                     "result": result.model_dump(exclude={"extra": {"page_text"}}),
                 })
+                if progress:
+                    await progress.report("read", len(results), len(candidates), wave)
 
         await asyncio.gather(*(_process(c) for c in candidates))
         return results

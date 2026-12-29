@@ -107,6 +107,64 @@ struct LiveReadingSnapshot: Identifiable, Equatable {
     let url: String?
 }
 
+struct CrawlProgress: Equatable {
+    let stage: String
+    let done: Int
+    let total: Int
+    let wave: Int
+    let fraction: Double
+
+    func label(lang: TargetLang) -> String {
+        let ru = lang == .ru
+        let count = total > 0 ? (ru ? " · \(done) из \(total)" : " · \(done) of \(total)") : ""
+        let waveNote = wave > 1 ? (ru ? " (волна \(wave))" : " (wave \(wave))") : ""
+        switch stage {
+        case "search": return (ru ? "Ищу источники" : "Searching") + waveNote + count
+        case "read": return (ru ? "Читаю найденное" : "Reading results") + waveNote + count
+        case "summary": return ru ? "Пишу сводку" : "Writing summary"
+        case "save": return ru ? "Сохраняю в папку" : "Saving to folder"
+        case "video": return (ru ? "Скачиваю видео" : "Downloading videos") + count
+        default: return ru ? "Работаю" : "Working"
+        }
+    }
+}
+
+struct CrawlCompletion: Equatable {
+    let pages: Int
+    let videos: Int
+    let videosDownloaded: Int
+    let videoFailures: [String]
+    let skippedSources: [String]
+    let saveError: String
+    let seconds: Double
+
+    var isEmpty: Bool { pages + videos == 0 }
+
+    func title(lang: TargetLang) -> String {
+        if isEmpty { return lang == .ru ? "Поиск закончен, ничего не нашлось" : "Search finished, nothing found" }
+        return lang == .ru ? "Готово, паук всё закончил" : "Done, the spider has finished"
+    }
+
+    func details(lang: TargetLang) -> String {
+        let ru = lang == .ru
+        var parts = [ru ? "Страниц: \(pages)" : "Pages: \(pages)", ru ? "Видео: \(videos)" : "Videos: \(videos)"]
+        if videosDownloaded > 0 { parts.append(ru ? "скачано: \(videosDownloaded)" : "downloaded: \(videosDownloaded)") }
+        parts.append(String(format: ru ? "%.0f с" : "%.0fs", seconds))
+        return parts.joined(separator: " · ")
+    }
+
+    func problems(lang: TargetLang) -> [String] {
+        let ru = lang == .ru
+        var lines: [String] = []
+        if !saveError.isEmpty { lines.append((ru ? "Папка не сохранилась: " : "Folder not saved: ") + saveError) }
+        if !skippedSources.isEmpty {
+            lines.append((ru ? "Без результатов: " : "No results from: ") + skippedSources.joined(separator: ", "))
+        }
+        lines += videoFailures.map { (ru ? "Видео не скачалось: " : "Video not downloaded: ") + $0 }
+        return lines
+    }
+}
+
 struct HumanCheck: Identifiable, Equatable {
     var id: String { engine }
     let engine: String

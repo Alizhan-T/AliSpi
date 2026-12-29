@@ -135,12 +135,14 @@ struct SpiderOverlayView: View {
         let s = spider.scale
         let crimson = Color(red: 1.0, green: 0.17, blue: 0.33)
 
-        // Hairline organic silk dragline back to portal
-        let tail = spider.localToWorld(fwd: -20 * s, side: 0)
-        var dragline = Path()
-        dragline.move(to: portal)
-        dragline.addQuadCurve(to: tail, control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 16))
-        context.stroke(dragline, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 5]))
+        // Hairline organic silk dragline back to portal (not while strolling after the cursor)
+        if spider.mode != .patrol || !engine.followCursor {
+            let tail = spider.localToWorld(fwd: -20 * s, side: 0)
+            var dragline = Path()
+            dragline.move(to: portal)
+            dragline.addQuadCurve(to: tail, control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 16))
+            context.stroke(dragline, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 5]))
+        }
 
         // 8 Razor-thin tapered matte-black Shadow Recluse legs
         for leg in spider.legs {

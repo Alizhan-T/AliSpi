@@ -102,6 +102,13 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
 
     logs = [e["message"] for e in events if e["event"] == "log"]
     assert any("просит проверку" in line for line in logs), logs
+    fractions = [e["fraction"] for e in events if e["event"] == "progress"]
+    stages = [e["stage"] for e in events if e["event"] == "progress"]
+    assert fractions == sorted(fractions) and fractions[-1] < 1
+    assert list(dict.fromkeys(stages)) == ["search", "read", "summary", "save"]
+    done = events[-1]
+    assert done["event"] == "crawl_complete" and (done["pages"], done["videos"]) == (4, 1)
+    assert done["skipped_sources"] == ["YouTube"] and not done["save_error"]
     names = [e["event"] for e in events]
     assert names.index("human_check") < names.index("human_check_done") < names.index("browsers_closed")
     assert next(e for e in events if e["event"] == "human_check")["browser"] == br._APPS[next(iter(br.find_browsers()))][0]
@@ -112,3 +119,32 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
     assert captured and all("page_text" not in c["extra"] for c in captured)
     notes = list((tmp_path / "out").glob("*/articles/*.md"))
     assert len(notes) == 4 and all("достаточно длинный абзац" in n.read_text() for n in notes)
+
+
+def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
+    from arachnid import exporter
+    from arachnid.models import CrawlResult
+
+    assert exporter._classify_failure("ERROR: This video is DRM protected") == "protected"
+    assert exporter._classify_failure("ERROR: Private video. Sign in if you have access") == "login"
+
+    async def fake_download(url, target_dir, max_filesize_mb=80):
+        return "too_large" if url.endswith("big") else None
+
+    monkeypatch.setattr(exporter, "_download_video_mp4", fake_download)
+    videos = [
+        CrawlResult(
+            id=name, type="video", original_lang="RU", target_lang="ru", source="x", url=f"https://x.kz/{name}",
+            original_title=name, original_snippet="", translated_title=name, translated_snippet="",
+        )
+        for name in ("ok", "big")
+    ]
+    steps: list[tuple[int, int]] = []
+
+    async def on_video(done: int, total: int) -> None:
+        steps.append((done, total))
+
+    info = asyncio.run(exporter.export_crawl_to_folder(tmp_path, "q", "ru", {}, "s", videos, on_video=on_video))
+    assert info["videos_downloaded"] == 1
+    assert info["video_failures"] == [{"title": "big", "url": "https://x.kz/big", "reason": "слишком большое"}]
+    assert steps == [(0, 2), (1, 2), (2, 2)]

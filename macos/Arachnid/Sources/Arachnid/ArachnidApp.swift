@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncHUDFrameToSpiderEngine()
         hudPanel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        spiderEngine.standBy()
 
         Task {
             await backendLauncher.ensureRunning()

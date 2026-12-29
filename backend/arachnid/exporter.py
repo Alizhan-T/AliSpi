@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -42,14 +43,36 @@ def _write_webloc(path: Path, url: str) -> None:
     path.write_text(plist, encoding="utf-8")
 
 
+VIDEO_FAILURES = {
+    "too_large": ("слишком большое", "too large"),
+    "timeout": ("не успело скачаться", "timed out"),
+    "protected": ("защищено от скачивания", "DRM-protected"),
+    "login": ("нужен вход на сайт", "login required"),
+    "unsupported": ("сайт не поддерживается", "site not supported"),
+    "error": ("ошибка сайта или сети", "site or network error"),
+}
+
+
+def _classify_failure(stderr: str) -> str:
+    low = stderr.lower()
+    if "drm" in low:
+        return "protected"
+    if any(mark in low for mark in ("sign in", "log in", "login", "private video", "cookies", "members-only")):
+        return "login"
+    if "unsupported url" in low:
+        return "unsupported"
+    return "error"
+
+
 async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int = 80) -> str | None:
-    """Download a single video as MP4 via yt-dlp with strict size and time caps."""
+    """Download one video as MP4 via yt-dlp. Returns None on success, otherwise a VIDEO_FAILURES key."""
     yt_dlp_bin = Path(sys.executable).parent / "yt-dlp"
     cmd = [
         str(yt_dlp_bin) if yt_dlp_bin.exists() else "yt-dlp",
         "--no-playlist",
         "--no-warnings",
-        "--ignore-errors",
+        "--print",
+        "after_move:filepath",
         "--max-filesize",
         f"{max_filesize_mb}M",
         "-f",
@@ -70,17 +93,19 @@ async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int =
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            await asyncio.wait_for(proc.communicate(), timeout=180.0)
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
         except asyncio.TimeoutError:
-            return None
+            return "timeout"
         finally:
             if proc.returncode is None:  # timed out or the crawl was cancelled
                 proc.kill()
-        if proc.returncode == 0:
-            return url
+        saved = [line for line in stdout.decode(errors="ignore").splitlines() if line.strip()]
+        if saved and Path(saved[-1]).exists():
+            return None
+        # yt-dlp exits with 0 and saves nothing when a file is over --max-filesize
+        return "too_large" if proc.returncode == 0 else _classify_failure(stderr.decode(errors="ignore"))
     except Exception:
-        return None
-    return None
+        return "error"
 
 
 async def export_crawl_to_folder(
@@ -92,6 +117,7 @@ async def export_crawl_to_folder(
     results: list[CrawlResult],
     download_videos: bool = True,
     max_video_downloads: int = 3,
+    on_video: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
     """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s."""
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -123,7 +149,7 @@ async def export_crawl_to_folder(
 
     # 2. Per-item organized notes, shortcuts & clone commands
     clone_lines: list[str] = ["#!/usr/bin/env bash", "set -e", ""]
-    video_urls_to_download: list[str] = []
+    videos_to_download: list[CrawlResult] = []
 
     for idx, r in enumerate(results, start=1):
         fname = f"{idx:02d}_{r.original_lang}_{_safe_slug(r.translated_title, 36)}"
@@ -159,8 +185,8 @@ async def export_crawl_to_folder(
                 note_md += "## Timestamps\n\n" + "\n".join(f"- {ts}" for ts in timestamps) + "\n"
             (videos_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
             _write_webloc(videos_dir / f"{fname}.webloc", r.url)
-            if download_videos and len(video_urls_to_download) < max_video_downloads:
-                video_urls_to_download.append(r.url)
+            if download_videos and len(videos_to_download) < max_video_downloads:
+                videos_to_download.append(r)
 
         else:
             (articles_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
@@ -172,13 +198,27 @@ async def export_crawl_to_folder(
         clone_script.chmod(0o755)
 
     # 3. Optional real MP4 downloads via yt-dlp (bounded size + timeout)
-    downloaded_count = 0
-    if video_urls_to_download:
-        dl_res = await asyncio.gather(
-            *(_download_video_mp4(u, videos_dir) for u in video_urls_to_download),
-            return_exceptions=True,
-        )
-        downloaded_count = sum(1 for item in dl_res if isinstance(item, str) and item)
+    failures: list[dict[str, str]] = []
+    total = len(videos_to_download)
+    finished = 0
+
+    async def _download(r: CrawlResult) -> None:
+        nonlocal finished
+        reason = await _download_video_mp4(r.url, videos_dir)
+        if reason:
+            label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
+            failures.append({"title": r.translated_title, "url": r.url, "reason": label})
+        finished += 1
+        if on_video:
+            await on_video(finished, total)
+
+    if total:
+        if on_video:
+            await on_video(0, total)
+        await asyncio.gather(*(_download(r) for r in videos_to_download))
+        for leftover in videos_dir.glob("*.part"):
+            leftover.unlink(missing_ok=True)
+    downloaded_count = total - len(failures)
 
     # 4. Top-level SUMMARY.md
     lines = [
@@ -187,6 +227,7 @@ async def export_crawl_to_folder(
         f"- **Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}",
         f"- **Results:** {len(results)}",
         f"- **Videos downloaded (MP4):** {downloaded_count}",
+        *(f"- **Not downloaded ({f['reason']}):** [{f['title']}]({f['url']})" for f in failures),
         "",
         "## Cross-Lingual Summary",
         "",
@@ -210,4 +251,5 @@ async def export_crawl_to_folder(
         "export_path": str(out_dir),
         "files_saved": len(results),
         "videos_downloaded": downloaded_count,
+        "video_failures": failures,
     }

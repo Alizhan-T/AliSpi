@@ -195,6 +195,7 @@ class BrowserSession:
         self.log = log
         self.emit = emit
         self.headless = headless
+        self.skipped_engines: list[str] = []
         self.embedded_videos: list[RawCandidate] = []
         self._playwright: Any = None
         self._contexts: dict[str, Any] = {}
@@ -261,10 +262,30 @@ class BrowserSession:
     def _browser_for(self, engine: SearchEngine) -> str:
         return next((b for b in engine.browsers if b in self._contexts), next(iter(self._contexts)))
 
-    async def discover(self, query: str, max_pages: int, max_videos: int) -> list[RawCandidate]:
+    async def discover(
+        self,
+        query: str,
+        max_pages: int,
+        max_videos: int,
+        on_progress: Callable[[int, int], Awaitable[None]] | None = None,
+    ) -> list[RawCandidate]:
         """Search every engine and return a small interleaved list of pages and videos."""
         engines = (list(ENGINES) if max_pages else []) + ([YOUTUBE] if max_videos else [])
-        batches = await asyncio.gather(*(self._search(engine, query) for engine in engines))
+        finished = 0
+
+        async def _tracked(engine: SearchEngine) -> list[RawCandidate]:
+            nonlocal finished
+            found = await self._search(engine, query)
+            finished += 1
+            if not found:
+                self.skipped_engines.append(engine.name)
+            if on_progress:
+                await on_progress(finished, len(engines))
+            return found
+
+        if on_progress:
+            await on_progress(0, len(engines))
+        batches = await asyncio.gather(*(_tracked(engine) for engine in engines))
 
         out: list[RawCandidate] = []
         seen: set[str] = set()

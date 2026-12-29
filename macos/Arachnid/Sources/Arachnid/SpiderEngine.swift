@@ -48,6 +48,7 @@ struct SpiderEntity {
     var emergeProgress: CGFloat = 0
     var bobPhase: CGFloat
     var fangFlare: CGFloat = 0
+    var isFollowing: Bool = false
     var legs: [SpiderLeg] = []
 
     // #5 Shadow Recluse: ultra-skinny, long-legged matte-black predator proportions
@@ -150,6 +151,12 @@ final class SpiderEngine: ObservableObject {
     @Published var swarmMode: Bool = false
     @Published var isActive: Bool = false
     @Published var speedMultiplier: CGFloat = 1.0
+    @Published var followCursor: Bool = UserDefaults.standard.object(forKey: "followCursor") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(followCursor, forKey: "followCursor")
+            wake()
+        }
+    }
     /// False once everything on screen has settled: the overlay then stops redrawing to save battery.
     @Published private(set) var isAnimating: Bool = false
 
@@ -171,6 +178,9 @@ final class SpiderEngine: ObservableObject {
     private var nodeSpawnCounter: Int = 0
     private var crawling: Bool = false
     private var idleTime: CGFloat = 0
+    private var cursorTimer: Timer?
+    private var lastMouse: CGPoint = .zero
+    private var screenFrame: CGRect = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
     func setCrawling(_ value: Bool) {
         crawling = value
@@ -201,6 +211,7 @@ final class SpiderEngine: ObservableObject {
 
     func updateHUDFrame(windowFrame: CGRect, screenFrame: CGRect) {
         screenSize = screenFrame.size
+        self.screenFrame = screenFrame
         let topLeftY = screenFrame.maxY - windowFrame.maxY
         let topLeftX = windowFrame.minX - screenFrame.minX
         hudRect = CGRect(x: topLeftX, y: topLeftY, width: windowFrame.width, height: windowFrame.height)
@@ -218,6 +229,21 @@ final class SpiderEngine: ObservableObject {
         wake()
 
         let portal = portalPoint
+        if spiders.count == (swarmMode ? 3 : 1) && spiders.allSatisfy({ $0.mode != .hidden }) {
+            // Already out on the desktop: start hunting from where it stands
+            for i in spiders.indices {
+                spiders[i].targetNodeId = nil
+                spiders[i].mode = .hunting
+            }
+        } else {
+            spawnSpiders(at: portal, mode: .emerging)
+        }
+
+        ripples.append(RippleWave(center: portal, radius: 14, alpha: 0.95, color: Color(red: 1.0, green: 0.17, blue: 0.33)))
+        ripples.append(RippleWave(center: portal, radius: 2, alpha: 0.75, color: Color(red: 1.0, green: 0.58, blue: 0.0)))
+    }
+
+    private func spawnSpiders(at portal: CGPoint, mode: SpiderMode) {
         spiders.removeAll()
         if swarmMode {
             // Alpha ruby predator + two swift wing-hunters
@@ -229,13 +255,49 @@ final class SpiderEngine: ObservableObject {
         }
 
         for i in spiders.indices {
-            spiders[i].mode = .emerging
+            spiders[i].mode = mode
             spiders[i].emergeProgress = 0
             spiders[i].resetFeet()
         }
+    }
 
-        ripples.append(RippleWave(center: portal, radius: 14, alpha: 0.95, color: Color(red: 1.0, green: 0.17, blue: 0.33)))
-        ripples.append(RippleWave(center: portal, radius: 2, alpha: 0.75, color: Color(red: 1.0, green: 0.58, blue: 0.0)))
+    /// Waiting for orders: clear the hunt and let the spider walk after the cursor.
+    func standBy() {
+        startCursorWatch()
+        recallToNest()
+        spawnSpiders(at: portalPoint, mode: .patrol)
+        wake()
+    }
+
+    /// The overlay stops redrawing when nothing moves, so check cheaply whether the cursor has moved again.
+    private func startCursorWatch() {
+        guard cursorTimer == nil else { return }
+        cursorTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let mouse = NSEvent.mouseLocation
+                let moved = hypot(mouse.x - self.lastMouse.x, mouse.y - self.lastMouse.y) > 4
+                self.lastMouse = mouse
+                if moved, self.followCursor, self.overlayEnabled, self.spiders.contains(where: { $0.mode == .patrol }) {
+                    self.wake()
+                }
+            }
+        }
+    }
+
+    /// Walk up to the cursor and stop beside it, never on top of it.
+    private func followGoal(spider i: Int, mouse: CGPoint) -> (goal: CGPoint, speed: CGFloat)? {
+        let away = CGPoint(x: spiders[i].pos.x - mouse.x, y: spiders[i].pos.y - mouse.y)
+        let dist = hypot(away.x, away.y)
+        let stop = 85 + CGFloat(spiders[i].id) * 55  // swarm members keep different distances
+        if spiders[i].isFollowing {
+            if dist < stop + 6 { spiders[i].isFollowing = false }
+        } else if dist > stop + 50 {
+            spiders[i].isFollowing = true
+        }
+        guard spiders[i].isFollowing else { return nil }
+        let goal = CGPoint(x: mouse.x + away.x / dist * stop, y: mouse.y + away.y / dist * stop)
+        return (goal, min(spiders[i].maxSpeed * 0.6, max(50, (dist - stop) * 2.4)))
     }
 
     func triggerWavePulse() {
@@ -325,7 +387,6 @@ final class SpiderEngine: ObservableObject {
         }
 
         let mouseAppKit = NSEvent.mouseLocation
-        let screenFrame = NSScreen.main?.frame ?? CGRect(origin: .zero, size: screenSize)
         let mousePos = CGPoint(x: mouseAppKit.x - screenFrame.minX, y: screenFrame.maxY - mouseAppKit.y)
 
         for i in spiders.indices {
@@ -405,7 +466,8 @@ final class SpiderEngine: ObservableObject {
                 }
             } else {
                 spiders[i].targetNodeId = nil
-                spiders[i].mode = .returning
+                spiders[i].mode = followCursor ? .patrol : .returning
+                if followCursor && !nodes.contains(where: { $0.state != .captured }) { isActive = false }
             }
 
         case .lunging:
@@ -484,6 +546,13 @@ final class SpiderEngine: ObservableObject {
                 spiders[i].angle += Self.angleDiff(spiders[i].angle, toMouse) * min(1, dt * 5.0)
                 let distToMouse = hypot(mousePos.x - spiders[i].pos.x, mousePos.y - spiders[i].pos.y)
                 targetFang = distToMouse < 180 ? 0.65 : 0.14
+                if followCursor {
+                    if let follow = followGoal(spider: i, mouse: mousePos) {
+                        goal = follow.goal
+                        desiredSpeed = follow.speed
+                    }
+                    break
+                }
                 let offsetAng: CGFloat = .pi / 2 + (spiders[i].id == 0 ? 0 : (spiders[i].id == 1 ? -0.72 : 0.72))
                 let distFromPortal: CGFloat = spiders[i].id == 0 ? 60 : 76
                 let anchor = CGPoint(x: portal.x + cos(offsetAng) * distFromPortal, y: portal.y + sin(offsetAng) * distFromPortal)

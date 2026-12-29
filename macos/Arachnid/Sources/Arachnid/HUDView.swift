@@ -60,6 +60,7 @@ struct HUDView: View {
             appleToolbar
             spotlightSearchBar
             humanCheckBanner
+            progressStrip
 
             if viewMode != .compact {
                 if !client.expandedQueries.isEmpty {
@@ -254,6 +255,72 @@ struct HUDView: View {
         .padding(.bottom, 10)
     }
 
+    // MARK: - Progress & Completion
+    @ViewBuilder
+    private var progressStrip: some View {
+        let green = Color(red: 0.19, green: 0.82, blue: 0.45)
+        if let progress = client.progress {
+            VStack(spacing: 6) {
+                HStack {
+                    Text(progress.label(lang: targetLang))
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Text("\(Int(progress.fraction * 100))%")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                }
+                .foregroundStyle(.white.opacity(0.9))
+                ProgressView(value: progress.fraction)
+                    .progressViewStyle(.linear)
+                    .tint(green)
+                    .animation(.easeOut(duration: 0.3), value: progress.fraction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        } else if let done = client.completion {
+            let accent = done.isEmpty ? Color.orange : green
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: done.isEmpty ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(done.title(lang: targetLang))
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(done.details(lang: targetLang))
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.85))
+                    ForEach(done.problems(lang: targetLang), id: \.self) { line in
+                        Text(line)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.16))
+                            .lineLimit(2)
+                    }
+                }
+                Spacer()
+                if !client.lastExportPath.isEmpty {
+                    Button(targetLang == .ru ? "Открыть папку" : "Open folder") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: client.lastExportPath))
+                    }
+                    .controlSize(.regular)
+                }
+                Button {
+                    client.completion = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .buttonStyle(.plain)
+                .help(targetLang == .ru ? "Скрыть" : "Dismiss")
+            }
+            .padding(12)
+            .background(accent.opacity(0.16))
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        }
+    }
+
     // MARK: - Human Check Banner
     @ViewBuilder
     private var humanCheckBanner: some View {
@@ -329,6 +396,9 @@ struct HUDView: View {
                 .font(.system(size: 13))
             Toggle(targetLang == .ru ? "Паук поверх всех окон" : "Desktop spider overlay", isOn: $engine.overlayEnabled)
                 .font(.system(size: 13))
+            Toggle(targetLang == .ru ? "Паук ходит за курсором" : "Spider follows the cursor", isOn: $engine.followCursor)
+                .font(.system(size: 13))
+                .disabled(!engine.overlayEnabled)
 
             HStack {
                 Text(targetLang == .ru ? "Скорость паука" : "Spider speed")

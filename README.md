@@ -8,7 +8,7 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 
 ## What's New in v0.2
 
-- **Shadow Recluse Spider Overlay:** Slender matte-black 8-legged IK spider(s) with crimson eyes crawling click-through (`ignoresMouseEvents = true`) across your real macOS windows, speed control (`1x / 2x / 4x`), and **1 Spider / Swarm ×3**.
+- **Shadow Recluse Spider Overlay:** Slender matte-black 8-legged IK spider(s) with crimson eyes crawling click-through (`ignoresMouseEvents = true`) across your real macOS windows, speed control (`1x / 2x / 4x`), cursor following while idle, and **1 Spider / Swarm ×3**.
 - **Glass Panel Workspace (`Graph | List | Mini`):**
   - **Left Pane (`KnowledgeGraphView`):** Live constellation graph growing from `Query → Languages → Wave 1 & Wave 2 Sources` + live activity line.
   - **Right Pane (`LiveReaderView`):** Live document text reader where a mini spider crawls across real READMEs, transcripts, Reddit threads, and papers, snapping yellow highlights onto key extracted clauses.
@@ -38,6 +38,7 @@ If a preferred browser is missing, its engine opens in another installed one. Sa
 
 - **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/Arachnid/` with the page text (up to 8,000 characters each).
 - **Separate profile:** your own tabs, cookies and passwords are not touched.
+- **Visible progress:** the panel shows the current stage and percentage, then a "Done" card with what was saved, which engines returned nothing and why a video was not downloaded.
 - **CAPTCHAs are never bypassed:** Arachnid waits up to 90 seconds for you to complete the check in the window (a yellow banner shows the countdown), then skips that engine.
 - **Out of the way:** the panel shrinks to Mini mode while the browsers are open and comes back when they close.
 

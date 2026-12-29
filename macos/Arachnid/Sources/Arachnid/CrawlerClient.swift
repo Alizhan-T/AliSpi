@@ -7,11 +7,16 @@ final class CrawlerClient: ObservableObject {
     @Published var isCrawling: Bool = false {
         didSet {
             spiderEngine?.setCrawling(isCrawling)
-            if !isCrawling { endBrowserPhase() }
+            if !isCrawling {
+                endBrowserPhase()
+                progress = nil
+            }
         }
     }
     @Published var browsersOpen: Bool = false
     @Published var humanChecks: [HumanCheck] = []
+    @Published var progress: CrawlProgress? = nil
+    @Published var completion: CrawlCompletion? = nil
     @Published var statusMessage: String = "Подключаюсь к локальному бэкенду..."
     @Published var sessionId: String = ""
     @Published var currentWave: Int = 1
@@ -132,6 +137,8 @@ final class CrawlerClient: ObservableObject {
         logs.removeAll()
         isCrawling = true
         humanChecks.removeAll()
+        completion = nil
+        progress = CrawlProgress(stage: "search", done: 0, total: 0, wave: 1, fraction: 0)
         browsersOpen = browserMode
         statusMessage = targetLang == .ru ? "Паук пошёл по \(languages.count) языкам..." : "Spider hunting across \(languages.count) languages..."
         pushLog("> PORTAL OPEN: \(trimmed)")
@@ -196,6 +203,7 @@ final class CrawlerClient: ObservableObject {
         sendJSON(["action": "cancel"])
         isCrawling = false
         isAsking = false
+        completion = nil
         sessionId = ""
         currentWave = 1
         followupQuery = ""
@@ -210,7 +218,7 @@ final class CrawlerClient: ObservableObject {
         elapsedSeconds = 0
         logs.removeAll()
         statusMessage = providerLabel(lang: lang)
-        spiderEngine?.recallToNest()
+        spiderEngine?.standBy()
     }
 
     func providerLabel(lang: TargetLang) -> String {
@@ -288,6 +296,16 @@ final class CrawlerClient: ObservableObject {
             followupQuery = dict["query"] as? String ?? ""
             spiderEngine?.triggerWavePulse()
             pushLog("⚡ WAVE \(currentWave): \(followupQuery)")
+
+        case "progress":
+            guard isCrawling else { break }
+            progress = CrawlProgress(
+                stage: dict["stage"] as? String ?? "",
+                done: dict["done"] as? Int ?? 0,
+                total: dict["total"] as? Int ?? 0,
+                wave: dict["wave"] as? Int ?? 1,
+                fraction: min(1, max(0, dict["fraction"] as? Double ?? 0))
+            )
 
         case "human_check":
             let engine = dict["engine"] as? String ?? ""
@@ -380,6 +398,18 @@ final class CrawlerClient: ObservableObject {
             let total = dict["total"] as? Int ?? results.count
             let elapsed = dict["elapsed_seconds"] as? Double ?? elapsedSeconds
             elapsedSeconds = elapsed
+            let failures = dict["video_failures"] as? [[String: String]] ?? []
+            completion = CrawlCompletion(
+                pages: dict["pages"] as? Int ?? total,
+                videos: dict["videos"] as? Int ?? 0,
+                videosDownloaded: dict["videos_downloaded"] as? Int ?? 0,
+                videoFailures: failures.map { "\($0["title"]?.prefix(50) ?? "") — \($0["reason"] ?? "")" },
+                skippedSources: dict["skipped_sources"] as? [String] ?? [],
+                saveError: dict["save_error"] as? String ?? "",
+                seconds: elapsed
+            )
+            NSSound(named: "Glass")?.play()
+            NSApp.requestUserAttention(.informationalRequest)
             let lang = spiderEngine?.targetLang ?? .ru
             statusMessage = lang == .ru
                 ? "Готово: \(total) источников за \(String(format: "%.1f", elapsed))с"
@@ -401,7 +431,7 @@ final class CrawlerClient: ObservableObject {
             let code = dict["code"] as? String ?? ""
             if code == "safety_blocked" {
                 summary = msg
-                spiderEngine?.recallToNest()
+                spiderEngine?.standBy()
             }
             statusMessage = msg
             pushLog("! \(msg)")
