@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 from datetime import datetime
@@ -60,16 +61,21 @@ async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int =
         url,
     ]
     try:
+        # Apps launched from Finder/Dock do not inherit Homebrew's PATH, where ffmpeg usually lives
+        env = {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin"])}
         proc = await asyncio.create_subprocess_exec(
             *cmd,
+            env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            await asyncio.wait_for(proc.communicate(), timeout=55.0)
+            await asyncio.wait_for(proc.communicate(), timeout=180.0)
         except asyncio.TimeoutError:
-            proc.kill()
             return None
+        finally:
+            if proc.returncode is None:  # timed out or the crawl was cancelled
+                proc.kill()
         if proc.returncode == 0:
             return url
     except Exception:
@@ -133,6 +139,10 @@ async def export_crawl_to_folder(
             note_md += f"## Highlights\n\n{highlights_md}\n\n"
         if r.original_title != r.translated_title or r.original_snippet != r.translated_snippet:
             note_md += f"## Original ({r.original_lang})\n\n**{r.original_title}**\n\n{r.original_snippet}\n\n"
+
+        page_text = (r.extra or {}).get("page_text")
+        if page_text:
+            note_md += f"## Full text\n\n{page_text}\n\n"
 
         if r.type == "github":
             code = (r.extra or {}).get("code", "")

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import __version__
 from .config import ConfigUpdateRequest, config
@@ -19,12 +19,22 @@ app = FastAPI(
     description="Open-source 10-language web, GitHub, video, forum & paper crawler with Deep Research and Ask Results.",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Only local clients may talk to this API: it holds API keys and can open browser windows.
+_LOCAL_HOSTS = ["127.0.0.1", "localhost", config.host]
+_LOCAL_ORIGINS = {f"http://{host}:{config.port}" for host in _LOCAL_HOSTS}
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_LOCAL_HOSTS)
+
+
+def _is_foreign_origin(origin: str | None) -> bool:
+    """Browsers always send Origin on cross-site requests; the native app does not need one."""
+    return origin is not None and origin not in _LOCAL_ORIGINS
+
+
+@app.middleware("http")
+async def reject_foreign_origins(request: Request, call_next):
+    if _is_foreign_origin(request.headers.get("origin")):
+        return JSONResponse({"detail": "Foreign origin rejected"}, status_code=403)
+    return await call_next(request)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -79,6 +89,9 @@ async def ask_rest(req: AskRequest) -> AskResponse:
 
 @app.websocket("/ws/crawl")
 async def crawl_ws(ws: WebSocket) -> None:
+    if _is_foreign_origin(ws.headers.get("origin")):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     engine = CrawlEngine(config)
     current_task: asyncio.Task | None = None
@@ -123,6 +136,8 @@ async def crawl_ws(ws: WebSocket) -> None:
                     deep_research=bool(payload.get("deep_research", False)),
                     save_to_folder=bool(payload.get("save_to_folder", True)),
                     download_videos=bool(payload.get("download_videos", True)),
+                    browser_mode=bool(payload.get("browser_mode", False)),
+                    max_videos=int(payload.get("max_videos", 2)),
                 )
             except Exception as exc:
                 await ws.send_json({"event": "error", "message": f"Invalid request: {exc}"})

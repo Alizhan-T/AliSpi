@@ -12,6 +12,8 @@ struct HUDView: View {
     @State private var targetLang: TargetLang = .ru
     @State private var viewMode: HUDViewMode = .split
     @State private var deepResearch: Bool = false
+    @AppStorage("browserMode") private var browserMode: Bool = true
+    @AppStorage("browserPages") private var browserPages: Int = 6
     @State private var allTenLanguages: Bool = false
     @State private var saveToFolder: Bool = true
     @State private var downloadVideos: Bool = true
@@ -257,10 +259,29 @@ struct HUDView: View {
 
             Divider().opacity(0.25)
 
+            Toggle(targetLang == .ru ? "Искать в моих браузерах" : "Search in my browsers", isOn: $browserMode)
+                .font(.system(size: 12.5))
+            if browserMode {
+                HStack {
+                    Text(targetLang == .ru ? "Страниц за поиск" : "Pages per search")
+                        .font(.system(size: 12.5))
+                    Spacer()
+                    Picker("", selection: $browserPages) {
+                        Text("3").tag(3)
+                        Text("6").tag(6)
+                        Text("10").tag(10)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 120)
+                }
+            }
+
             Toggle(targetLang == .ru ? "Искать на 10 языках (вместо 6)" : "Search 10 languages (instead of 6)", isOn: $allTenLanguages)
                 .font(.system(size: 12.5))
+                .disabled(browserMode)
             Toggle(targetLang == .ru ? "Глубокий поиск (2 волны)" : "Deep Research (2 waves)", isOn: $deepResearch)
                 .font(.system(size: 12.5))
+                .disabled(browserMode)
             Toggle(targetLang == .ru ? "Рой хищников (×3 паука)" : "Predator Swarm (×3 spiders)", isOn: $engine.swarmMode)
                 .font(.system(size: 12.5))
             Toggle(targetLang == .ru ? "Паук поверх всех окон" : "Desktop spider overlay", isOn: $engine.overlayEnabled)
@@ -681,7 +702,9 @@ struct HUDView: View {
             languages: allTenLanguages ? langs10 : langs6,
             deepResearch: deepResearch,
             saveToFolder: saveToFolder,
-            downloadVideos: saveToFolder && downloadVideos
+            downloadVideos: saveToFolder && downloadVideos,
+            maxResults: browserMode ? browserPages : 15,
+            browserMode: browserMode
         )
     }
 

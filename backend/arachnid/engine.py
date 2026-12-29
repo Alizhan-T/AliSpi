@@ -15,9 +15,10 @@ from .config import RuntimeConfig
 from .exporter import export_crawl_to_folder
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .safety import check_query_safety, is_safe_candidate
+from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt
 from .sources.forums import search_forums
-from .sources.github import enrich_github_readme, search_github
+from .sources.github import _detect_script_lang, enrich_github_readme, search_github
 from .sources.papers import search_papers
 from .sources.video import enrich_youtube_transcript, search_youtube
 from .sources.web import search_web_multilingual
@@ -98,6 +99,9 @@ class CrawlEngine:
         async with httpx.AsyncClient(follow_redirects=True, timeout=self.cfg.http_timeout) as client:
             translator = TranslatorSynthesizer(self.cfg, client)
 
+            if req.browser_mode:
+                return await self._run_browser(client, translator, req, send, session_id, started)
+
             # 1. Expand query across requested languages in parallel
             await send({
                 "event": "log",
@@ -172,87 +176,141 @@ class CrawlEngine:
                     )
                     all_results.extend(wave2_results)
 
-            # Save in session memory for instant Ask Results follow-up Q&A
-            session_memory.save(session_id, all_results)
-
-            # 4. Synthesize cross-lingual summary
-            summary = await translator.synthesize_summary(
-                req.query, req.target_lang, all_results, waves=waves_completed
+            return await self._finish(
+                translator, req, send, session_id, started, expanded, all_results, waves_completed, followup_query
             )
 
-            # 5. Auto-export into organized local Desktop folder (+ optional MP4 downloads)
-            export_path = ""
-            videos_downloaded = 0
-            if req.save_to_folder and all_results:
+    async def _run_browser(
+        self,
+        client: httpx.AsyncClient,
+        translator: TranslatorSynthesizer,
+        req: CrawlRequest,
+        send: EventEmitter,
+        session_id: str,
+        started: float,
+    ) -> CrawlResponse:
+        """Browser Mode: search in real browser windows and read a small number of pages."""
+
+        async def _log(ru: str, en: str) -> None:
+            await send({"event": "log", "message": ru if req.target_lang == "ru" else en})
+
+        queries = {_detect_script_lang(req.query): req.query}
+        await send({"event": "queries_expanded", "queries": queries})
+        max_videos = req.max_videos if "video" in req.sources else 0
+        max_pages = req.max_results if set(req.sources) - {"video"} else 0
+
+        async with BrowserSession(self.cfg, _log) as browser:
+            candidates = await browser.discover(req.query, max_pages=max_pages, max_videos=max_videos)
+            results = await self._crawl_candidates(client, translator, candidates, req, send, read_page=browser.read)
+
+        # Fill any remaining video slots with videos embedded in the pages we just read
+        known = {c.url for c in candidates}
+        embedded: list[RawCandidate] = []
+        for video in browser.embedded_videos:
+            if len(embedded) + sum(c.type == "video" for c in candidates) >= max_videos:
+                break
+            if video.url not in known:
+                known.add(video.url)
+                embedded.append(video)
+        results += await self._crawl_candidates(client, translator, embedded, req, send)
+        return await self._finish(translator, req, send, session_id, started, queries, results, 1, "")
+
+    async def _finish(
+        self,
+        translator: TranslatorSynthesizer,
+        req: CrawlRequest,
+        send: EventEmitter,
+        session_id: str,
+        started: float,
+        expanded: dict[str, str],
+        all_results: list[CrawlResult],
+        waves_completed: int,
+        followup_query: str,
+    ) -> CrawlResponse:
+        # Save in session memory for instant Ask Results follow-up Q&A
+        session_memory.save(session_id, all_results)
+
+        # 4. Synthesize cross-lingual summary
+        summary = await translator.synthesize_summary(
+            req.query, req.target_lang, all_results, waves=waves_completed
+        )
+
+        # 5. Auto-export into organized local Desktop folder (+ optional MP4 downloads)
+        export_path = ""
+        videos_downloaded = 0
+        if req.save_to_folder and all_results:
+            await send({
+                "event": "log",
+                "message": (
+                    "Сохраняю найденные материалы в папку..."
+                    + (" (и скачиваю MP4...)" if req.download_videos else "")
+                    if req.target_lang == "ru"
+                    else "Saving research pack to folder..."
+                    + (" (downloading MP4...)" if req.download_videos else "")
+                ),
+            })
+            try:
+                exp = await export_crawl_to_folder(
+                    base_dir=Path(self.cfg.export_dir),
+                    query=req.query,
+                    target_lang=req.target_lang,
+                    expanded_queries=expanded,
+                    summary=summary,
+                    results=all_results,
+                    download_videos=req.download_videos,
+                )
+                export_path = exp["export_path"]
+                videos_downloaded = exp["videos_downloaded"]
+                await send({
+                    "event": "export_ready",
+                    "export_path": export_path,
+                    "files_saved": exp["files_saved"],
+                    "videos_downloaded": videos_downloaded,
+                })
+            except Exception as exc:
                 await send({
                     "event": "log",
-                    "message": (
-                        "Сохраняю найденные материалы в папку..."
-                        + (" (и скачиваю MP4...)" if req.download_videos else "")
-                        if req.target_lang == "ru"
-                        else "Saving research pack to folder..."
-                        + (" (downloading MP4...)" if req.download_videos else "")
-                    ),
+                    "message": f"Не удалось сохранить папку: {exc}" if req.target_lang == "ru" else f"Export failed: {exc}",
                 })
-                try:
-                    exp = await export_crawl_to_folder(
-                        base_dir=Path(self.cfg.export_dir),
-                        query=req.query,
-                        target_lang=req.target_lang,
-                        expanded_queries=expanded,
-                        summary=summary,
-                        results=all_results,
-                        download_videos=req.download_videos,
-                    )
-                    export_path = exp["export_path"]
-                    videos_downloaded = exp["videos_downloaded"]
-                    await send({
-                        "event": "export_ready",
-                        "export_path": export_path,
-                        "files_saved": exp["files_saved"],
-                        "videos_downloaded": videos_downloaded,
-                    })
-                except Exception:
-                    pass
 
-            elapsed = round(time.perf_counter() - started, 2)
+        elapsed = round(time.perf_counter() - started, 2)
 
-            await send({
-                "event": "summary_ready",
-                "session_id": session_id,
-                "summary": summary,
-                "followup_query": followup_query,
-                "waves_completed": waves_completed,
-                "export_path": export_path,
-                "videos_downloaded": videos_downloaded,
-                "llm_provider": self.cfg.active_llm_provider,
-                "elapsed_seconds": elapsed,
-            })
+        await send({
+            "event": "summary_ready",
+            "session_id": session_id,
+            "summary": summary,
+            "followup_query": followup_query,
+            "waves_completed": waves_completed,
+            "export_path": export_path,
+            "videos_downloaded": videos_downloaded,
+            "llm_provider": self.cfg.active_llm_provider,
+            "elapsed_seconds": elapsed,
+        })
 
-            await send({
-                "event": "crawl_complete",
-                "session_id": session_id,
-                "total": len(all_results),
-                "waves_completed": waves_completed,
-                "export_path": export_path,
-                "videos_downloaded": videos_downloaded,
-                "elapsed_seconds": elapsed,
-            })
+        await send({
+            "event": "crawl_complete",
+            "session_id": session_id,
+            "total": len(all_results),
+            "waves_completed": waves_completed,
+            "export_path": export_path,
+            "videos_downloaded": videos_downloaded,
+            "elapsed_seconds": elapsed,
+        })
 
-            return CrawlResponse(
-                session_id=session_id,
-                query=req.query,
-                target_lang=req.target_lang,
-                expanded_queries=expanded,
-                followup_query=followup_query,
-                summary=summary,
-                llm_provider=self.cfg.active_llm_provider,
-                elapsed_seconds=elapsed,
-                waves_completed=waves_completed,
-                export_path=export_path,
-                videos_downloaded=videos_downloaded,
-                results=all_results,
-            )
+        return CrawlResponse(
+            session_id=session_id,
+            query=req.query,
+            target_lang=req.target_lang,
+            expanded_queries=expanded,
+            followup_query=followup_query,
+            summary=summary,
+            llm_provider=self.cfg.active_llm_provider,
+            elapsed_seconds=elapsed,
+            waves_completed=waves_completed,
+            export_path=export_path,
+            videos_downloaded=videos_downloaded,
+            results=all_results,
+        )
 
     async def ask(self, question: str, target_lang: TargetLang, session_id: str = "") -> AskResponse:
         verdict = check_query_safety(question, safe_search=self.cfg.safe_search)
@@ -335,6 +393,7 @@ class CrawlEngine:
         candidates: list[RawCandidate],
         req: CrawlRequest,
         send: EventEmitter,
+        read_page: Callable[[RawCandidate], Awaitable[RawCandidate]] | None = None,
     ) -> list[CrawlResult]:
         for cand in candidates:
             await send({
@@ -367,7 +426,9 @@ class CrawlEngine:
 
                 enriched = cand
                 if req.deep_crawl:
-                    if cand.type == "github" and cand.source == "github.com":
+                    if read_page and cand.type != "video":
+                        enriched = await read_page(cand)
+                    elif cand.type == "github" and cand.source == "github.com":
                         enriched = await enrich_github_readme(client, self.cfg, cand)
                     elif cand.type == "video" and cand.source == "youtube.com":
                         enriched = await enrich_youtube_transcript(client, cand)
@@ -428,7 +489,7 @@ class CrawlEngine:
 
                 await send({
                     "event": "node_captured",
-                    "result": result.model_dump(),
+                    "result": result.model_dump(exclude={"extra": {"page_text"}}),
                 })
 
         await asyncio.gather(*(_process(c) for c in candidates))

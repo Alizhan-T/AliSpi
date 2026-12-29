@@ -19,6 +19,8 @@ class CrawlRequest(BaseModel):
     deep_research: bool = False  # 2-wave iterative follow-up crawl
     save_to_folder: bool = True
     download_videos: bool = True
+    browser_mode: bool = False  # drive the real installed browsers in visible windows
+    max_videos: int = Field(default=2, ge=0, le=5)  # Browser Mode only
 
 
 class RawCandidate(BaseModel):

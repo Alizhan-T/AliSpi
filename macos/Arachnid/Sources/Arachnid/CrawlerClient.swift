@@ -102,7 +102,8 @@ final class CrawlerClient: ObservableObject {
         deepResearch: Bool,
         saveToFolder: Bool = true,
         downloadVideos: Bool = true,
-        maxResults: Int = 15
+        maxResults: Int = 15,
+        browserMode: Bool = false
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -133,11 +134,12 @@ final class CrawlerClient: ObservableObject {
             "target_lang": targetLang.rawValue,
             "languages": languages,
             "sources": sources.isEmpty ? SourceType.allCases.map(\.rawValue) : sources.map(\.rawValue),
-            "max_results": deepResearch ? max(maxResults, 20) : maxResults,
+            "max_results": deepResearch && !browserMode ? max(maxResults, 20) : maxResults,
             "deep_crawl": true,
             "deep_research": deepResearch,
             "save_to_folder": saveToFolder,
-            "download_videos": downloadVideos
+            "download_videos": downloadVideos,
+            "browser_mode": browserMode
         ]
 
         sendJSON(body)

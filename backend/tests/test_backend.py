@@ -16,7 +16,7 @@ from arachnid.translator import TranslatorSynthesizer, _extract_json_object, ext
 
 def test_health_and_config_endpoints(monkeypatch) -> None:
     monkeypatch.setattr(global_config, "safe_search", "strict")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
@@ -188,8 +188,8 @@ def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:
     monkeypatch.setattr(eng, "search_papers", fake_papers)
     monkeypatch.setattr(eng, "search_web_multilingual", fake_web)
 
-    client = TestClient(app)
-    with client.websocket_connect("/ws/crawl") as ws:
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+    with client.websocket_connect("ws://127.0.0.1:8765/ws/crawl") as ws:
         ws.send_json({
             "action": "crawl",
             "query": "swift metal",
@@ -250,12 +250,12 @@ def test_safety_url_and_api_enforcement(monkeypatch) -> None:
     assert not is_safe_candidate("https://custom-bad.example/page", "Page", "desc", extra_blocked_domains={"custom-bad.example"})
     assert is_safe_candidate("https://github.com/Alizhan-T/crawler", "crawler", "Multilingual crawler")
 
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
     rest_resp = client.post("/api/crawl", json={"query": "pornhub videos", "target_lang": "ru"})
     assert rest_resp.status_code == 400
     assert "SafeSearch" in rest_resp.json()["detail"]
 
-    with client.websocket_connect("/ws/crawl") as ws:
+    with client.websocket_connect("ws://127.0.0.1:8765/ws/crawl") as ws:
         ws.send_json({"action": "crawl", "query": "how to make a bomb", "target_lang": "en"})
         msg = ws.receive_json()
         assert msg["event"] == "error"

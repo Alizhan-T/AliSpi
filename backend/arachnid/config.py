@@ -56,6 +56,11 @@ class RuntimeConfig(BaseModel):
     export_dir: str = Field(
         default_factory=lambda: os.getenv("ARACHNID_EXPORT_DIR", str(Path.home() / "Desktop" / "Arachnid")).strip()
     )
+    browser_profile_dir: str = Field(
+        default_factory=lambda: os.getenv(
+            "ARACHNID_BROWSER_PROFILES", str(Path.home() / "Library" / "Application Support" / "Arachnid" / "browsers")
+        ).strip()
+    )
     blocked_domains: list[str] = Field(
         default_factory=lambda: [
             d.strip().lower()

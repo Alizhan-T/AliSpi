@@ -23,6 +23,25 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 
 ---
 
+## Browser Mode ("Search in my browsers")
+
+On by default in the macOS app (Options popover). Arachnid opens the browsers installed on your Mac in visible windows and searches:
+
+| Engine | Preferred browser |
+|---|---|
+| Google, YouTube | Google Chrome |
+| Yandex | Yandex Browser |
+| Bing | Microsoft Edge |
+| DuckDuckGo | Brave, Opera or Vivaldi |
+
+If a preferred browser is missing, its engine opens in another installed one. Safari and Firefox are not supported.
+
+- **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/Arachnid/` with the page text (up to 8,000 characters each).
+- **Separate profile:** your own tabs, cookies and passwords are not touched.
+- **CAPTCHAs are never bypassed:** Arachnid waits up to 90 seconds for you to complete the check in the window, then skips that engine.
+
+---
+
 ## Architecture
 
 ```text
