@@ -555,12 +555,13 @@ struct HUDView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .disabled(askInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || client.results.isEmpty || client.isAsking)
+            .disabled(askInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || client.isAsking)
 
             Text(client.statusMessage)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(1)
+                .frame(maxWidth: 210, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -599,8 +600,14 @@ struct HUDView: View {
     }
 
     private func submitAsk() {
-        let q = askInput
+        let q = askInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
         askInput = ""
+        if client.results.isEmpty {
+            query = q
+            launchSearch()
+            return
+        }
         if viewMode == .results { viewMode = .split }
         client.askFollowUp(question: q, targetLang: targetLang)
     }

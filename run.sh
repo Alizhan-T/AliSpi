@@ -15,7 +15,7 @@ if [ ! -d "$VENV_DIR" ]; then
   python3 -m venv "$VENV_DIR"
 fi
 
-if ! "$VENV_DIR/bin/python" -c "import fastapi, httpx, bs4, uvicorn" 2>/dev/null; then
+if ! "$VENV_DIR/bin/python" -c "import fastapi, httpx, bs4, uvicorn, ddgs" 2>/dev/null; then
   echo "→ Installing backend dependencies..."
   "$VENV_DIR/bin/pip" install -q -r "$BACKEND_DIR/requirements.txt"
 fi

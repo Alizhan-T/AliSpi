@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from arachnid.config import RuntimeConfig
+from arachnid.config import RuntimeConfig, config as global_config
 from arachnid.models import CrawlResult, RawCandidate
 from arachnid.safety import check_query_safety, is_safe_candidate
 from arachnid.server import app
@@ -14,7 +14,8 @@ from arachnid.sources.web import _unwrap_ddg_url
 from arachnid.translator import TranslatorSynthesizer, _extract_json_object, extract_highlights
 
 
-def test_health_and_config_endpoints() -> None:
+def test_health_and_config_endpoints(monkeypatch) -> None:
+    monkeypatch.setattr(global_config, "safe_search", "strict")
     client = TestClient(app)
     resp = client.get("/health")
     assert resp.status_code == 200
@@ -241,7 +242,8 @@ def test_safety_guard_blocks_harmful_and_allows_benign() -> None:
         assert verdict.message("en")
 
 
-def test_safety_url_and_api_enforcement() -> None:
+def test_safety_url_and_api_enforcement(monkeypatch) -> None:
+    monkeypatch.setattr(global_config, "safe_search", "strict")
     assert not is_safe_candidate("http://hiddenservice1234.onion/market", "Market", "desc")
     assert not is_safe_candidate("https://www.pornhub.com/view_video", "Video", "desc")
     assert not is_safe_candidate("https://custom-bad.example/page", "Page", "desc", extra_blocked_domains={"custom-bad.example"})

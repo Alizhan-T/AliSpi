@@ -1,4 +1,4 @@
-"""Multilingual web & engineering blog connectors (10 languages + SearXNG 70+ engines)."""
+"""Multilingual general web & engineering blog connectors (ddgs metasearch + Google News RSS + SearXNG)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 import httpx
 from bs4 import BeautifulSoup
+from ddgs import DDGS
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
@@ -24,6 +25,19 @@ DDG_REGIONS = {
     "ES": "es-es",
     "PT": "br-pt",
     "IT": "it-it",
+}
+
+GNEWS_LOCALES = {
+    "EN": ("en-US", "US", "US:en"),
+    "RU": ("ru", "RU", "RU:ru"),
+    "JA": ("ja", "JP", "JP:ja"),
+    "ZH": ("zh-CN", "CN", "CN:zh-Hans"),
+    "DE": ("de", "DE", "DE:de"),
+    "KO": ("ko", "KR", "KR:ko"),
+    "FR": ("fr", "FR", "FR:fr"),
+    "ES": ("es", "ES", "ES:es"),
+    "PT": ("pt-BR", "BR", "BR:pt-419"),
+    "IT": ("it", "IT", "IT:it"),
 }
 
 WIKI_SUBDOMAINS = {
@@ -52,29 +66,34 @@ async def search_web_multilingual(
     client: httpx.AsyncClient,
     cfg: RuntimeConfig,
     expanded_queries: dict[str, str],
-    limit: int = 6,
+    limit: int = 8,
     wave: int = 1,
 ) -> list[RawCandidate]:
-    """Run multilingual web & tech blog search across open engines in parallel."""
+    """Run real multilingual web search across ddgs metasearch, Google News RSS, blogs & Wikipedia."""
     tasks: list = []
 
     if cfg.searxng_url:
         for lang, q in list(expanded_queries.items())[:6]:
-            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=2, wave=wave, safe_search=cfg.safe_search))
+            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=3, wave=wave, safe_search=cfg.safe_search))
     elif cfg.tavily_api_key:
         for lang, q in list(expanded_queries.items())[:4]:
-            tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=2, wave=wave))
+            tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=3, wave=wave))
     else:
-        for lang, q in list(expanded_queries.items())[:6]:
-            tasks.append(_search_ddg_html(client, lang, q, per_lang=2, wave=wave, safe_search=cfg.safe_search))
+        # Primary general web metasearch via ddgs across top languages
+        for lang, q in list(expanded_queries.items())[:5]:
+            tasks.append(_search_ddgs_web(lang, q, per_lang=3, wave=wave, safe_search=cfg.safe_search))
+
+        # Multilingual Google News RSS (reliable HTTP 200 across all 10 languages)
+        for lang, q in list(expanded_queries.items())[:4]:
+            tasks.append(_search_gnews_rss(client, lang, q, limit=1, wave=wave))
 
         if "JA" in expanded_queries:
             tasks.append(_search_qiita(client, expanded_queries["JA"], limit=2, wave=wave))
         if "RU" in expanded_queries:
             tasks.append(_search_habr_rss(client, expanded_queries["RU"], limit=2, wave=wave))
         if "EN" in expanded_queries:
-            tasks.append(_search_devto(client, expanded_queries["EN"], limit=2, wave=wave))
-        for lang in ("ZH", "DE", "KO", "FR", "ES", "PT", "IT", "RU"):
+            tasks.append(_search_devto(client, expanded_queries["EN"], limit=1, wave=wave))
+        for lang in ("EN", "RU", "ZH", "DE", "JA", "KO"):
             if lang in expanded_queries:
                 tasks.append(_search_wikipedia(client, lang, expanded_queries[lang], limit=1, wave=wave))
 
@@ -90,7 +109,7 @@ async def search_web_multilingual(
             if norm_url in seen_urls:
                 continue
             dom = _domain_of(cand.url)
-            if any(skip in dom for skip in ("github.com", "youtube.com", "youtu.be", "reddit.com", "stackoverflow.com")):
+            if any(skip in dom for skip in ("github.com", "youtube.com", "youtu.be")):
                 continue
             seen_urls.add(norm_url)
             by_lang.setdefault(cand.lang, []).append(cand)
@@ -114,12 +133,104 @@ async def search_web_multilingual(
     return merged
 
 
+def _ddgs_text_sync(query: str, region: str, safesearch: str, max_results: int) -> list[dict]:
+    try:
+        return list(DDGS().text(query, region=region, safesearch=safesearch, max_results=max_results) or [])
+    except Exception:
+        return []
+
+
+async def _search_ddgs_web(
+    lang: str,
+    query: str,
+    per_lang: int = 3,
+    wave: int = 1,
+    safe_search: str = "strict",
+) -> list[RawCandidate]:
+    """Real multi-engine general web search via ddgs."""
+    ss = "on" if safe_search == "strict" else ("moderate" if safe_search == "moderate" else "off")
+    region = DDG_REGIONS.get(lang, "wt-wt")
+    rows = await asyncio.to_thread(_ddgs_text_sync, query, region, ss, per_lang + 2)
+    out: list[RawCandidate] = []
+    for row in rows:
+        url = (row.get("href") or row.get("url") or "").strip()
+        title = (row.get("title") or "").strip()
+        body = (row.get("body") or row.get("snippet") or "").strip()
+        if not url.startswith("http") or not title:
+            continue
+        dom = _domain_of(url)
+        out.append(
+            RawCandidate(
+                id="web-" + hashlib.md5(url.encode()).hexdigest()[:8],
+                type="article",
+                lang=lang,
+                source=dom,
+                url=url,
+                title=title,
+                snippet=body or title,
+                meta=f"Web · {dom} · {lang}",
+                wave=wave,
+                extra={"tags": [dom, lang]},
+            )
+        )
+        if len(out) >= per_lang:
+            break
+    return out
+
+
+async def _search_gnews_rss(
+    client: httpx.AsyncClient,
+    lang: str,
+    query: str,
+    limit: int = 1,
+    wave: int = 1,
+) -> list[RawCandidate]:
+    hl, gl, ceid = GNEWS_LOCALES.get(lang, ("en-US", "US", "US:en"))
+    out: list[RawCandidate] = []
+    try:
+        resp = await client.get(
+            "https://news.google.com/rss/search",
+            params={"q": query, "hl": hl, "gl": gl, "ceid": ceid},
+            headers={"User-Agent": "ArachnidCrawler/0.2"},
+            timeout=5.5,
+        )
+        if resp.status_code != 200 or "<rss" not in resp.text:
+            return out
+        root = ET.fromstring(resp.text)
+        for item in root.findall(".//item")[:limit]:
+            title = (item.findtext("title") or "").strip()
+            url = (item.findtext("link") or "").strip()
+            source_el = item.find("source")
+            src_name = (source_el.text or "").strip() if source_el is not None and source_el.text else "news.google.com"
+            raw_desc = item.findtext("description") or ""
+            desc = BeautifulSoup(raw_desc, "html.parser").get_text(" ", strip=True)
+            if not url or not title:
+                continue
+            out.append(
+                RawCandidate(
+                    id="gn-" + hashlib.md5(url.encode()).hexdigest()[:8],
+                    type="article",
+                    lang=lang,
+                    source=src_name[:28],
+                    url=url,
+                    title=title,
+                    snippet=desc[:320] or title,
+                    meta=f"News · {src_name} · {lang}",
+                    wave=wave,
+                    extra={"tags": ["News", lang]},
+                )
+            )
+    except Exception:
+        pass
+    return out
+
+
 async def _search_searxng(
     client: httpx.AsyncClient,
     base_url: str,
     lang: str,
     query: str,
-    per_lang: int = 2,
+    per_lang: int = 3,
     wave: int = 1,
     safe_search: str = "strict",
 ) -> list[RawCandidate]:
@@ -163,7 +274,7 @@ async def _search_tavily(
     api_key: str,
     lang: str,
     query: str,
-    per_lang: int = 2,
+    per_lang: int = 3,
     wave: int = 1,
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
@@ -194,63 +305,6 @@ async def _search_tavily(
                     extra={"tags": ["Tavily", lang]},
                 )
             )
-    except Exception:
-        pass
-    return out
-
-
-async def _search_ddg_html(
-    client: httpx.AsyncClient,
-    lang: str,
-    query: str,
-    per_lang: int = 2,
-    wave: int = 1,
-    safe_search: str = "strict",
-) -> list[RawCandidate]:
-    out: list[RawCandidate] = []
-    kp_val = "1" if safe_search == "strict" else ("-1" if safe_search == "moderate" else "-2")
-    try:
-        resp = await client.post(
-            "https://html.duckduckgo.com/html/",
-            data={"q": query, "kl": DDG_REGIONS.get(lang, "us-en"), "kp": kp_val},
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-                ),
-            },
-            timeout=6.0,
-        )
-        if resp.status_code != 200:
-            return out
-        soup = BeautifulSoup(resp.text, "html.parser")
-        for res in soup.select(".result")[: per_lang + 2]:
-            link = res.select_one("a.result__a")
-            if not link:
-                continue
-            href = str(link.get("href") or "")
-            url = _unwrap_ddg_url(href)
-            if not url.startswith("http"):
-                continue
-            title = link.get_text(" ", strip=True)
-            snip_el = res.select_one(".result__snippet")
-            snippet = snip_el.get_text(" ", strip=True) if snip_el else ""
-            out.append(
-                RawCandidate(
-                    id="ddg-" + hashlib.md5(url.encode()).hexdigest()[:8],
-                    type="article",
-                    lang=lang,
-                    source=_domain_of(url),
-                    url=url,
-                    title=title,
-                    snippet=snippet,
-                    meta=f"Web · {lang}",
-                    wave=wave,
-                    extra={"tags": [_domain_of(url), lang]},
-                )
-            )
-            if len(out) >= per_lang:
-                break
     except Exception:
         pass
     return out
@@ -306,7 +360,6 @@ async def _search_qiita(client: httpx.AsyncClient, query: str, limit: int = 2, w
 
 
 async def _search_habr_rss(client: httpx.AsyncClient, query: str, limit: int = 2, wave: int = 1) -> list[RawCandidate]:
-    """Search Russian engineering articles on Habr via public RSS search feed."""
     out: list[RawCandidate] = []
     try:
         resp = await client.get(
@@ -345,8 +398,7 @@ async def _search_habr_rss(client: httpx.AsyncClient, query: str, limit: int = 2
     return out
 
 
-async def _search_devto(client: httpx.AsyncClient, query: str, limit: int = 2, wave: int = 1) -> list[RawCandidate]:
-    """Search Dev.to technical articles using the primary keyword tag."""
+async def _search_devto(client: httpx.AsyncClient, query: str, limit: int = 1, wave: int = 1) -> list[RawCandidate]:
     out: list[RawCandidate] = []
     tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", query) if t.lower() not in {"the", "and", "for", "with", "how"}]
     if not tokens:
