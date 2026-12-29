@@ -25,6 +25,9 @@ struct HUDView: View {
     @State private var expandedOrigIds: Set<String> = []
     @State private var copiedId: String? = nil
 
+    @State private var modeBeforeBrowserSearch: HUDViewMode? = nil
+
+    var onSizeChange: (CGSize) -> Void
     var onHideHUD: () -> Void
 
     private let langs6 = ["EN", "ZH", "JA", "DE", "KO", "RU"]
@@ -56,6 +59,7 @@ struct HUDView: View {
         VStack(spacing: 0) {
             appleToolbar
             spotlightSearchBar
+            humanCheckBanner
 
             if viewMode != .compact {
                 if !client.expandedQueries.isEmpty {
@@ -88,7 +92,7 @@ struct HUDView: View {
                 compactStatusBar
             }
         }
-        .frame(width: viewMode == .compact ? 640 : 940)
+        .frame(width: viewMode == .compact ? 720 : 940)
         .frame(height: viewMode == .compact ? nil : 630)
         .background(
             ZStack {
@@ -108,6 +112,16 @@ struct HUDView: View {
                     lineWidth: 1
                 )
         )
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { onSizeChange(geo.size) }
+                    .onChange(of: geo.size) { _, size in onSizeChange(size) }
+            }
+        )
+        .onChange(of: client.browsersOpen) { _, open in
+            if !open { restoreModeAfterBrowserSearch() }
+        }
         .shadow(color: .black.opacity(0.45), radius: 34, x: 0, y: 16)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showSettings) {
@@ -124,7 +138,7 @@ struct HUDView: View {
                     .fill(client.isConnected ? Color(red: 0.19, green: 0.82, blue: 0.45) : Color.orange)
                     .frame(width: 8, height: 8)
                 Text("Arachnid")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
             }
 
@@ -133,6 +147,7 @@ struct HUDView: View {
                 ForEach(HUDViewMode.allCases, id: \.self) { mode in
                     Button {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            modeBeforeBrowserSearch = nil  // an explicit choice wins over auto-restore
                             viewMode = mode
                         }
                     } label: {
@@ -141,7 +156,7 @@ struct HUDView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
                             .background(viewMode == mode ? Color.white.opacity(0.16) : Color.clear)
-                            .foregroundStyle(viewMode == mode ? .white : .white.opacity(0.6))
+                            .foregroundStyle(viewMode == mode ? .white : .white.opacity(0.72))
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -160,7 +175,7 @@ struct HUDView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "folder.fill")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                         Text(client.exportedVideosCount > 0
                              ? (targetLang == .ru ? "Папка · \(client.exportedVideosCount) MP4" : "Folder · \(client.exportedVideosCount) MP4")
                              : (targetLang == .ru ? "Папка" : "Folder"))
@@ -180,7 +195,7 @@ struct HUDView: View {
             Button(action: performReset) {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                     Text(targetLang == .ru ? "Сброс" : "Reset")
                         .font(.system(size: 12, weight: .medium))
                 }
@@ -198,7 +213,7 @@ struct HUDView: View {
                 showOptions.toggle()
             } label: {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 14.5, weight: .medium))
                     .frame(width: 28, height: 28)
                     .background(showOptions ? Color.white.opacity(0.18) : Color.white.opacity(0.08))
                     .foregroundStyle(.white.opacity(0.9))
@@ -213,7 +228,7 @@ struct HUDView: View {
             // API Keys Settings
             Button { showSettings = true } label: {
                 Image(systemName: "key.horizontal")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .frame(width: 28, height: 28)
                     .background(Color.white.opacity(0.08))
                     .foregroundStyle(.white.opacity(0.8))
@@ -239,15 +254,43 @@ struct HUDView: View {
         .padding(.bottom, 10)
     }
 
+    // MARK: - Human Check Banner
+    @ViewBuilder
+    private var humanCheckBanner: some View {
+        ForEach(client.humanChecks) { check in
+            HStack(spacing: 12) {
+                Image(systemName: "hand.raised.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(targetLang == .ru ? "\(check.engine) просит проверку" : "\(check.engine) needs a human check")
+                        .font(.system(size: 15, weight: .bold))
+                    Text(targetLang == .ru ? "Пройди её в окне \(check.browser), паук ждёт" : "Complete it in the \(check.browser) window, the spider is waiting")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                Spacer()
+                Text(timerInterval: check.startedAt...check.deadline, countsDown: true)
+                    .font(.system(size: 17, weight: .bold, design: .monospaced))
+                    .frame(width: 60, alignment: .trailing)
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Color(red: 1.0, green: 0.78, blue: 0.16))
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        }
+    }
+
     // MARK: - Apple Options Popover
     private var optionsPopover: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(targetLang == .ru ? "Параметры Arachnid" : "Arachnid Options")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: 14.5, weight: .semibold))
 
             HStack {
                 Text(targetLang == .ru ? "Язык ответа" : "Output language")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                 Spacer()
                 Picker("", selection: $targetLang) {
                     Text("Русский").tag(TargetLang.ru)
@@ -260,11 +303,11 @@ struct HUDView: View {
             Divider().opacity(0.25)
 
             Toggle(targetLang == .ru ? "Искать в моих браузерах" : "Search in my browsers", isOn: $browserMode)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
             if browserMode {
                 HStack {
                     Text(targetLang == .ru ? "Страниц за поиск" : "Pages per search")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13))
                     Spacer()
                     Picker("", selection: $browserPages) {
                         Text("3").tag(3)
@@ -277,19 +320,19 @@ struct HUDView: View {
             }
 
             Toggle(targetLang == .ru ? "Искать на 10 языках (вместо 6)" : "Search 10 languages (instead of 6)", isOn: $allTenLanguages)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .disabled(browserMode)
             Toggle(targetLang == .ru ? "Глубокий поиск (2 волны)" : "Deep Research (2 waves)", isOn: $deepResearch)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .disabled(browserMode)
             Toggle(targetLang == .ru ? "Рой хищников (×3 паука)" : "Predator Swarm (×3 spiders)", isOn: $engine.swarmMode)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
             Toggle(targetLang == .ru ? "Паук поверх всех окон" : "Desktop spider overlay", isOn: $engine.overlayEnabled)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
 
             HStack {
                 Text(targetLang == .ru ? "Скорость паука" : "Spider speed")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                 Spacer()
                 Picker("", selection: $engine.speedMultiplier) {
                     Text("1×").tag(CGFloat(1.0))
@@ -303,13 +346,13 @@ struct HUDView: View {
             Divider().opacity(0.25)
 
             Toggle(targetLang == .ru ? "Сохранять в папку на Рабочий стол" : "Auto-save folder to Desktop", isOn: $saveToFolder)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
             Toggle(targetLang == .ru ? "Скачивать найденные видео (.mp4)" : "Download found videos (.mp4)", isOn: $downloadVideos)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .disabled(!saveToFolder)
         }
         .padding(16)
-        .frame(width: 310)
+        .frame(width: 330)
     }
 
     // MARK: - Hero Spotlight Search Bar
@@ -318,8 +361,8 @@ struct HUDView: View {
             HStack(spacing: 10) {
                 HStack(spacing: 9) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.72))
 
                     TextField(
                         targetLang == .ru
@@ -328,7 +371,7 @@ struct HUDView: View {
                         text: $query
                     )
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14.5))
+                    .font(.system(size: 15.5))
                     .foregroundStyle(.white)
                     .onSubmit { launchSearch() }
 
@@ -337,8 +380,8 @@ struct HUDView: View {
                             query = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
-                                .foregroundStyle(.white.opacity(0.38))
+                                .font(.system(size: 15))
+                                .foregroundStyle(.white.opacity(0.65))
                         }
                         .buttonStyle(.plain)
                     }
@@ -360,10 +403,10 @@ struct HUDView: View {
                                 .tint(.white)
                         } else {
                             Image(systemName: "bolt.fill")
-                                .font(.system(size: 12.5))
+                                .font(.system(size: 13))
                         }
                         Text(targetLang == .ru ? "Найти" : "Hunt")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: 14.5, weight: .semibold))
                     }
                     .padding(.horizontal, 18)
                     .frame(height: 42)
@@ -391,11 +434,11 @@ struct HUDView: View {
                         else { enabledSources.insert(src) }
                     } label: {
                         Text(src.label(lang: targetLang))
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .background(on ? col.opacity(0.18) : Color.white.opacity(0.04))
-                            .foregroundStyle(on ? col : .white.opacity(0.45))
+                            .foregroundStyle(on ? col : .white.opacity(0.65))
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -403,21 +446,23 @@ struct HUDView: View {
 
                 Spacer()
 
-                HStack(spacing: 6) {
-                    ForEach(presets, id: \.query) { preset in
-                        Button {
-                            query = preset.query
-                            launchSearch()
-                        } label: {
-                            Text(preset.label)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.58))
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(Color.white.opacity(0.055))
-                                .clipShape(Capsule())
+                if viewMode != .compact {
+                    HStack(spacing: 6) {
+                        ForEach(presets, id: \.query) { preset in
+                            Button {
+                                query = preset.query
+                                launchSearch()
+                            } label: {
+                                Text(preset.label)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.white.opacity(0.72))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Color.white.opacity(0.055))
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -434,19 +479,19 @@ struct HUDView: View {
                         let hits = client.langHits[code] ?? 0
                         HStack(spacing: 5) {
                             Text(code)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(hits > 0 ? .white : .white.opacity(0.55))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(hits > 0 ? .white : .white.opacity(0.72))
                             Text(qText)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.72))
                                 .lineLimit(1)
                                 .frame(maxWidth: 90)
                             if hits > 0 {
                                 Text("\(hits)")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 11, weight: .bold))
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
-                                    .background(Color(red: 1.0, green: 0.22, blue: 0.38))
+                                    .background(Color.white.opacity(0.22))
                                     .foregroundStyle(.white)
                                     .clipShape(Capsule())
                             }
@@ -475,8 +520,8 @@ struct HUDView: View {
                 Spacer()
                 if client.elapsedSeconds > 0 {
                     Text(String(format: "%.1fs", client.elapsedSeconds))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.65))
                 }
             }
             .padding(.horizontal, 16)
@@ -498,11 +543,11 @@ struct HUDView: View {
         let selected = activeFilter == type
         return Button { activeFilter = type } label: {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4.5)
                 .background(selected ? Color.white.opacity(0.18) : Color.white.opacity(0.05))
-                .foregroundStyle(selected ? .white : .white.opacity(0.65))
+                .foregroundStyle(selected ? .white : .white.opacity(0.72))
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -515,7 +560,7 @@ struct HUDView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 Text(item.type.label(lang: targetLang))
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(col)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
@@ -523,12 +568,12 @@ struct HUDView: View {
                     .clipShape(Capsule())
 
                 Text("\(item.originalLang) → \(item.targetLang.rawValue.uppercased())")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.65))
 
                 Text(item.source)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
 
                 Spacer()
@@ -537,7 +582,7 @@ struct HUDView: View {
                     Button(showOrig ? (targetLang == .ru ? "Скрыть" : "Hide") : (targetLang == .ru ? "Оригинал" : "Original")) {
                         if showOrig { expandedOrigIds.remove(item.id) } else { expandedOrigIds.insert(item.id) }
                     }
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .buttonStyle(.plain)
                     .foregroundStyle(Color(red: 0.2, green: 0.78, blue: 0.98))
                 }
@@ -546,8 +591,8 @@ struct HUDView: View {
                     if let u = URL(string: item.url) { NSWorkspace.shared.open(u) }
                 } label: {
                     Image(systemName: "arrow.up.right.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.72))
                 }
                 .buttonStyle(.plain)
             }
@@ -556,21 +601,21 @@ struct HUDView: View {
                 if let u = URL(string: item.url) { NSWorkspace.shared.open(u) }
             } label: {
                 Text(item.translatedTitle)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
 
             Text(item.translatedSnippet)
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(3)
 
             if showOrig {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.originalTitle).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.85))
-                    Text(item.originalSnippet).font(.system(size: 11)).foregroundStyle(.white.opacity(0.58)).lineLimit(3)
+                    Text(item.originalTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                    Text(item.originalSnippet).font(.system(size: 12)).foregroundStyle(.white.opacity(0.72)).lineLimit(3)
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -580,14 +625,14 @@ struct HUDView: View {
 
             if let code = item.extra?.code, !code.isEmpty {
                 HStack {
-                    Text(code).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.58)).lineLimit(1)
+                    Text(code).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.58)).lineLimit(1)
                     Spacer()
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(code, forType: .string)
                         copiedId = item.id
                     } label: {
-                        Image(systemName: copiedId == item.id ? "checkmark" : "doc.on.doc").font(.system(size: 11))
+                        Image(systemName: copiedId == item.id ? "checkmark" : "doc.on.doc").font(.system(size: 12))
                     }
                     .buttonStyle(.plain)
                 }
@@ -600,13 +645,13 @@ struct HUDView: View {
             if let timestamps = item.extra?.timestamps, !timestamps.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(timestamps.prefix(3), id: \.self) { ts in
-                        Text("• \(ts)").font(.system(size: 11)).foregroundStyle(.white.opacity(0.58)).lineLimit(1)
+                        Text("• \(ts)").font(.system(size: 12)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
                     }
                 }
             }
 
             if !item.meta.isEmpty {
-                Text(item.meta).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
+                Text(item.meta).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
             }
         }
         .padding(12)
@@ -621,7 +666,7 @@ struct HUDView: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.16))
                 TextField(
                     targetLang == .ru
@@ -630,7 +675,7 @@ struct HUDView: View {
                     text: $askInput
                 )
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
+                .font(.system(size: 13))
                 .foregroundStyle(.white)
                 .onSubmit { submitAsk() }
             }
@@ -641,7 +686,7 @@ struct HUDView: View {
 
             Button(action: submitAsk) {
                 Text(client.isAsking ? "..." : (targetLang == .ru ? "Спросить" : "Ask"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14)
                     .frame(height: 34)
                     .background(Color.white.opacity(0.14))
@@ -652,8 +697,8 @@ struct HUDView: View {
             .disabled(askInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || client.isAsking)
 
             Text(client.statusMessage)
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.48))
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.65))
                 .lineLimit(1)
                 .frame(maxWidth: 210, alignment: .trailing)
         }
@@ -665,8 +710,8 @@ struct HUDView: View {
     private var compactStatusBar: some View {
         HStack(spacing: 8) {
             Text(client.logs.last ?? client.statusMessage)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.white.opacity(0.65))
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(1)
             Spacer()
             if !client.results.isEmpty {
@@ -675,7 +720,7 @@ struct HUDView: View {
                         viewMode = .split
                     }
                 }
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .buttonStyle(.plain)
                 .foregroundStyle(Color(red: 1.0, green: 0.22, blue: 0.38))
             }
@@ -694,7 +739,19 @@ struct HUDView: View {
         client.resetAll(lang: targetLang)
     }
 
+    private func restoreModeAfterBrowserSearch() {
+        guard let mode = modeBeforeBrowserSearch else { return }
+        modeBeforeBrowserSearch = nil
+        viewMode = mode
+    }
+
     private func launchSearch() {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if browserMode && viewMode != .compact {
+            // The panel floats above everything, so shrink it while real browser windows are in use
+            modeBeforeBrowserSearch = viewMode
+            viewMode = .compact
+        }
         client.startCrawl(
             query: query,
             targetLang: targetLang,

@@ -11,21 +11,21 @@ struct LiveReaderView: View {
             // Header
             HStack(spacing: 8) {
                 Text(targetLang == .ru ? "Живое чтение" : "Live Reader")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
 
                 if let snap = client.activeReading {
                     Text("\(snap.lang) → \(targetLang.rawValue.uppercased())")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color(red: 1.0, green: 0.22, blue: 0.38).opacity(0.2))
-                        .foregroundStyle(Color(red: 1.0, green: 0.45, blue: 0.56))
+                        .background(Color.white.opacity(0.12))
+                        .foregroundStyle(.white.opacity(0.85))
                         .clipShape(Capsule())
 
                     Text(snap.source)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                 }
                 Spacer()
@@ -34,8 +34,8 @@ struct LiveReaderView: View {
                         NSWorkspace.shared.open(url)
                     } label: {
                         Image(systemName: "arrow.up.right.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.72))
                     }
                     .buttonStyle(.plain)
                     .help(urlStr)
@@ -49,17 +49,15 @@ struct LiveReaderView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         if let snap = client.activeReading {
                             Text(snap.title)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(.white)
 
                             if !snap.highlights.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    ForEach(Array(snap.highlights.enumerated()), id: \.offset) { idx, clause in
-                                        let accent = idx % 2 == 1
-                                            ? Color(red: 1.0, green: 0.22, blue: 0.38)
-                                            : Color(red: 1.0, green: 0.78, blue: 0.16)
+                                    ForEach(Array(snap.highlights.enumerated()), id: \.offset) { _, clause in
+                                        let accent = Color(red: 1.0, green: 0.78, blue: 0.16)
                                         Text(clause)
-                                            .font(.system(size: 12))
+                                            .font(.system(size: 13))
                                             .foregroundStyle(.white.opacity(0.92))
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 6)
@@ -77,19 +75,19 @@ struct LiveReaderView: View {
                                 }
                             } else {
                                 Text(snap.excerpt)
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 13))
                                     .foregroundStyle(.white.opacity(0.75))
                             }
                         } else {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(targetLang == .ru ? "Готов к охоте" : "Ready to hunt")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.8))
                                 Text(targetLang == .ru
                                      ? "Введи любой запрос сверху — паук-хищник пройдётся по 6–10 языкам, подсветит главное прямо здесь и сложит результаты + MP4 видео в папку на Рабочем столе."
                                      : "Enter any query above — the predator spider will hunt across 6–10 languages, highlight key insights here, and save results + MP4 videos to your Desktop.")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.white.opacity(0.48))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.white.opacity(0.65))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.top, 8)
@@ -98,10 +96,10 @@ struct LiveReaderView: View {
                         if !client.summary.isEmpty {
                             VStack(alignment: .leading, spacing: 5) {
                                 Label(targetLang == .ru ? "Сводка" : "Summary", systemImage: "sparkles")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(Color(red: 0.19, green: 0.82, blue: 0.45))
                                 Text(client.summary)
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 13))
                                     .foregroundStyle(.white.opacity(0.85))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -114,10 +112,10 @@ struct LiveReaderView: View {
                         if let ans = client.lastAskAnswer {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(ans.question)
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.16))
                                 Text(ans.answer)
-                                    .font(.system(size: 12))
+                                    .font(.system(size: 13))
                                     .foregroundStyle(.white.opacity(0.92))
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !ans.citations.isEmpty {
@@ -128,7 +126,7 @@ struct LiveReaderView: View {
                                                     if let u = URL(string: cit.url) { NSWorkspace.shared.open(u) }
                                                 } label: {
                                                     Text("[\(cit.index)] \(cit.source)")
-                                                        .font(.system(size: 10.5, weight: .medium))
+                                                        .font(.system(size: 11, weight: .medium))
                                                         .padding(.horizontal, 8)
                                                         .padding(.vertical, 3.5)
                                                         .background(Color.white.opacity(0.08))

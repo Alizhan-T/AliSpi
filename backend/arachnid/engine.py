@@ -199,9 +199,11 @@ class CrawlEngine:
         max_videos = req.max_videos if "video" in req.sources else 0
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
 
-        async with BrowserSession(self.cfg, _log) as browser:
+        async with BrowserSession(self.cfg, _log, send) as browser:
             candidates = await browser.discover(req.query, max_pages=max_pages, max_videos=max_videos)
             results = await self._crawl_candidates(client, translator, candidates, req, send, read_page=browser.read)
+
+        await send({"event": "browsers_closed"})
 
         # Fill any remaining video slots with videos embedded in the pages we just read
         known = {c.url for c in candidates}

@@ -107,6 +107,14 @@ struct LiveReadingSnapshot: Identifiable, Equatable {
     let url: String?
 }
 
+struct HumanCheck: Identifiable, Equatable {
+    var id: String { engine }
+    let engine: String
+    let browser: String
+    let startedAt: Date
+    let deadline: Date
+}
+
 struct AskCitation: Identifiable, Codable, Equatable {
     var id: String { "\(index)-\(url)" }
     let index: String

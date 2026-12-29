@@ -150,6 +150,8 @@ final class SpiderEngine: ObservableObject {
     @Published var swarmMode: Bool = false
     @Published var isActive: Bool = false
     @Published var speedMultiplier: CGFloat = 1.0
+    /// False once everything on screen has settled: the overlay then stops redrawing to save battery.
+    @Published private(set) var isAnimating: Bool = false
 
     var screenSize: CGSize = NSScreen.main?.frame.size ?? CGSize(width: 1440, height: 900)
     var hudRect: CGRect = CGRect(x: 260, y: 80, width: 920, height: 610)
@@ -167,12 +169,42 @@ final class SpiderEngine: ObservableObject {
 
     private var lastTick: TimeInterval = 0
     private var nodeSpawnCounter: Int = 0
+    private var crawling: Bool = false
+    private var idleTime: CGFloat = 0
+
+    func setCrawling(_ value: Bool) {
+        crawling = value
+        wake()
+    }
+
+    private func wake() {
+        idleTime = 0
+        if !isAnimating { isAnimating = true }
+    }
+
+    private var isSettled: Bool {
+        guard !crawling, !isActive, ripples.isEmpty, packets.isEmpty, particles.isEmpty else { return false }
+        return spiders.allSatisfy { spider in
+            spider.mode == .hidden
+                || (spider.mode == .patrol && hypot(spider.vel.x, spider.vel.y) < 2 && !spider.legs.contains { $0.stepping })
+        }
+    }
+
+    /// Called from the drawing pass, so the published change is deferred to the next main-actor turn.
+    private func pauseWhenSettled(dt: CGFloat) {
+        idleTime = isSettled ? idleTime + dt : 0
+        guard idleTime >= 1.5, isAnimating else { return }
+        Task { @MainActor in
+            if self.idleTime >= 1.5 { self.isAnimating = false }
+        }
+    }
 
     func updateHUDFrame(windowFrame: CGRect, screenFrame: CGRect) {
         screenSize = screenFrame.size
         let topLeftY = screenFrame.maxY - windowFrame.maxY
         let topLeftX = windowFrame.minX - screenFrame.minX
         hudRect = CGRect(x: topLeftX, y: topLeftY, width: windowFrame.width, height: windowFrame.height)
+        if !spiders.isEmpty { wake() }
     }
 
     func startHunt(targetLang: TargetLang) {
@@ -183,6 +215,7 @@ final class SpiderEngine: ObservableObject {
         particles.removeAll()
         nodeSpawnCounter = 0
         isActive = true
+        wake()
 
         let portal = portalPoint
         spiders.removeAll()
@@ -230,6 +263,7 @@ final class SpiderEngine: ObservableObject {
             basePos: pos
         )
         nodes.append(node)
+        wake()
         ripples.append(RippleWave(center: pos, radius: 8, alpha: 0.85, color: colorFor(payload.type)))
 
         for i in spiders.indices where spiders[i].mode == .patrol || spiders[i].mode == .returning {
@@ -257,6 +291,7 @@ final class SpiderEngine: ObservableObject {
 
     func recallToNest() {
         isActive = false
+        wake()
         for i in spiders.indices {
             spiders[i].targetNodeId = nil
             spiders[i].mode = .hidden
@@ -316,6 +351,8 @@ final class SpiderEngine: ObservableObject {
             particles[i].life -= rawDt
             if particles[i].life <= 0 { particles.remove(at: i) }
         }
+
+        pauseWhenSettled(dt: rawDt)
     }
 
     private func updateSpider(index i: Int, dt: CGFloat, portal: CGPoint, mousePos: CGPoint) {
@@ -612,7 +649,7 @@ final class SpiderEngine: ObservableObject {
     func colorFor(_ type: SourceType) -> Color {
         switch type {
         case .github:  return Color(red: 0.45, green: 0.56, blue: 1.0)
-        case .video:   return Color(red: 1.0, green: 0.22, blue: 0.38)
+        case .video:   return Color(red: 0.82, green: 0.42, blue: 0.98)
         case .forum:   return Color(red: 1.0, green: 0.62, blue: 0.04)
         case .paper:   return Color(red: 0.20, green: 0.78, blue: 0.98)
         case .article: return Color(red: 0.19, green: 0.82, blue: 0.45)

@@ -80,7 +80,7 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
     )
     monkeypatch.setattr(br, "YOUTUBE", br.SearchEngine("YouTube", host + "/page/none?{q}", "", "a.none", ("chrome",)))
     original_init = br.BrowserSession.__init__
-    monkeypatch.setattr(br.BrowserSession, "__init__", lambda self, cfg, log: original_init(self, cfg, log, headless=True))
+    monkeypatch.setattr(br.BrowserSession, "__init__", lambda self, cfg, log, emit: original_init(self, cfg, log, emit, headless=True))
 
     async def same_text(self, text, target_lang, source_lang="auto"):
         return text
@@ -102,6 +102,9 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
 
     logs = [e["message"] for e in events if e["event"] == "log"]
     assert any("просит проверку" in line for line in logs), logs
+    names = [e["event"] for e in events]
+    assert names.index("human_check") < names.index("human_check_done") < names.index("browsers_closed")
+    assert next(e for e in events if e["event"] == "human_check")["browser"] == br._APPS[next(iter(br.find_browsers()))][0]
     assert sum(r.type == "article" for r in resp.results) == 4
     assert [r.url for r in resp.results if r.type == "video"] == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
     assert {r.meta for r in resp.results if r.type == "article"} == {"One", "Two"}

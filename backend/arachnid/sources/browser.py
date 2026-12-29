@@ -25,6 +25,11 @@ from ..safety import is_safe_candidate
 from .github import _detect_script_lang
 
 Log = Callable[[str, str], Awaitable[None]]  # (russian, english)
+Emit = Callable[[dict[str, Any]], Awaitable[None]]
+
+
+async def _ignore(_event: dict[str, Any]) -> None:
+    return None
 
 MAX_PAGE_CHARS = 8000
 HUMAN_WAIT_SECONDS = 90
@@ -185,9 +190,10 @@ _session_lock = asyncio.Lock()
 class BrowserSession:
     """Opens installed browsers, searches in each engine, then reads a few result pages."""
 
-    def __init__(self, cfg: RuntimeConfig, log: Log, headless: bool = False) -> None:
+    def __init__(self, cfg: RuntimeConfig, log: Log, emit: Emit = _ignore, headless: bool = False) -> None:
         self.cfg = cfg
         self.log = log
+        self.emit = emit
         self.headless = headless
         self.embedded_videos: list[RawCandidate] = []
         self._playwright: Any = None
@@ -326,21 +332,32 @@ class BrowserSession:
 
     async def _wait_for_results(self, page: Any, engine: SearchEngine) -> bool:
         """Wait for results. If the site wants a human check, leave it to the user and wait."""
-        waited_for_human = False
-        deadline = asyncio.get_running_loop().time() + 10
-        while asyncio.get_running_loop().time() < deadline:
-            if await page.query_selector(engine.link_selector):
-                return True
-            if _HUMAN_CHECK_URL.search(page.url) and not waited_for_human:
-                waited_for_human = True
-                deadline = asyncio.get_running_loop().time() + HUMAN_WAIT_SECONDS
-                await page.bring_to_front()
-                await self.log(
-                    f"{engine.name} просит проверку: пройди её в окне браузера, жду {HUMAN_WAIT_SECONDS} с",
-                    f"{engine.name} needs a human check: complete it in the browser window ({HUMAN_WAIT_SECONDS}s)",
-                )
-            await asyncio.sleep(0.4)
-        return False
+        human_check = False
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 10
+        try:
+            while loop.time() < deadline:
+                if await page.query_selector(engine.link_selector):
+                    return True
+                if _HUMAN_CHECK_URL.search(page.url) and not human_check:
+                    human_check = True
+                    deadline = loop.time() + HUMAN_WAIT_SECONDS
+                    await page.bring_to_front()
+                    await self.emit({
+                        "event": "human_check",
+                        "engine": engine.name,
+                        "browser": _APPS[self._browser_for(engine)][0],
+                        "seconds": HUMAN_WAIT_SECONDS,
+                    })
+                    await self.log(
+                        f"{engine.name} просит проверку: пройди её в окне браузера, жду {HUMAN_WAIT_SECONDS} с",
+                        f"{engine.name} needs a human check: complete it in the browser window ({HUMAN_WAIT_SECONDS}s)",
+                    )
+                await asyncio.sleep(0.4)
+            return False
+        finally:
+            if human_check:
+                await self.emit({"event": "human_check_done", "engine": engine.name})
 
     async def read(self, cand: RawCandidate) -> RawCandidate:
         """Open a result page in the browser that found it and keep its text and embedded videos."""

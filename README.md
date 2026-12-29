@@ -1,6 +1,6 @@
 # 🕷️ Arachnid v0.2 — Multilingual Deep Research Spider Crawler
 
-An open-source **10-language global research crawler** with a **native macOS cyber-terminal & desktop spider overlay** (`SwiftUI` + `AppKit`), where a razor-thin neon **wireframe 8-legged IK spider** (or a **Swarm ×3**) literally crawls out of your floating search portal across your desktop windows, grows a live **Knowledge Graph**, and highlights real extracted lines from **GitHub, Hugging Face, YouTube, Bilibili, Reddit, Stack Overflow, Hacker News, arXiv, OpenAlex, Qiita, Habr, Dev.to, Wikipedia, and 70+ SearXNG engines** — translating everything into **Russian or English**.
+An open-source **10-language global research crawler** with a **native macOS glass panel & desktop spider overlay** (`SwiftUI` + `AppKit`), where a slender matte-black **8-legged IK spider** with crimson eyes (or a **Swarm ×3**) literally crawls out of your floating search portal across your desktop windows, grows a live **Knowledge Graph**, and highlights real extracted lines from **GitHub, Hugging Face, YouTube, Bilibili, Reddit, Stack Overflow, Hacker News, arXiv, OpenAlex, Qiita, Habr, Dev.to, Wikipedia, and 70+ SearXNG engines** — translating everything into **Russian or English**.
 
 Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** support for **Gemini, OpenAI, OpenRouter, Ollama, GitHub Token, SearXNG, and Tavily**.
 
@@ -8,10 +8,10 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 
 ## What's New in v0.2
 
-- **Neon Wireframe IK Spider Overlay:** Sleek skeletal 8-legged IK spider(s) crawling click-through (`ignoresMouseEvents = true`) across your real macOS windows with laser-scanner beams, speed control (`1x / 2x / 4x`), and **1 Spider / Swarm ×3**.
-- **Cyber-Terminal Split Workspace (`SPLIT | RESULTS | COMPACT`):**
-  - **Left Pane (`KnowledgeGraphView`):** Live constellation graph growing from `Query → Languages → Wave 1 & Wave 2 Sources` + amber monospace live terminal log.
-  - **Right Pane (`LiveReaderView`):** Live document text reader where a mini wireframe spider crawls across real READMEs, transcripts, Reddit threads, and papers, snapping neon yellow & hot-pink highlights onto key extracted clauses.
+- **Shadow Recluse Spider Overlay:** Slender matte-black 8-legged IK spider(s) with crimson eyes crawling click-through (`ignoresMouseEvents = true`) across your real macOS windows, speed control (`1x / 2x / 4x`), and **1 Spider / Swarm ×3**.
+- **Glass Panel Workspace (`Graph | List | Mini`):**
+  - **Left Pane (`KnowledgeGraphView`):** Live constellation graph growing from `Query → Languages → Wave 1 & Wave 2 Sources` + live activity line.
+  - **Right Pane (`LiveReaderView`):** Live document text reader where a mini spider crawls across real READMEs, transcripts, Reddit threads, and papers, snapping yellow highlights onto key extracted clauses.
 - **12+ Open-Web Sources & 10 Languages (`EN, ZH, JA, KO, DE, RU, FR, ES, PT, IT`):**
   - **GitHub / AI:** GitHub Search API (+ `README.md`) & **Hugging Face Hub** models
   - **Videos:** **YouTube** multilingual search (+ real CC captions & timestamps) & **Bilibili** (ZH)
@@ -38,7 +38,8 @@ If a preferred browser is missing, its engine opens in another installed one. Sa
 
 - **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/Arachnid/` with the page text (up to 8,000 characters each).
 - **Separate profile:** your own tabs, cookies and passwords are not touched.
-- **CAPTCHAs are never bypassed:** Arachnid waits up to 90 seconds for you to complete the check in the window, then skips that engine.
+- **CAPTCHAs are never bypassed:** Arachnid waits up to 90 seconds for you to complete the check in the window (a yellow banner shows the countdown), then skips that engine.
+- **Out of the way:** the panel shrinks to Mini mode while the browsers are open and comes back when they close.
 
 ---
 
@@ -47,8 +48,8 @@ If a preferred browser is missing, its engine opens in another installed one. Sa
 ```text
 ┌────────────────────────────────────────────────────────────────────┐
 │  macOS Native App (SwiftUI + AppKit, macOS 14+)                    │
-│  • Split Terminal: Knowledge Graph + Wireframe Live Reader + Ask   │
-│  • Full-Screen Transparent Wireframe IK Spider Overlay (60–120fps) │
+│  • Glass Panel: Knowledge Graph + Live Reader + Ask                │
+│  • Full-Screen Transparent IK Spider Overlay (60–120fps)           │
 └───────────────────────────────▲────────────────────────────────────┘
                                 │ WebSocket (ws://127.0.0.1:8765/ws/crawl)
                                 ▼

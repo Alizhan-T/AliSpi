@@ -1,9 +1,17 @@
+import AppKit
 import Foundation
 
 @MainActor
 final class CrawlerClient: ObservableObject {
     @Published var isConnected: Bool = false
-    @Published var isCrawling: Bool = false
+    @Published var isCrawling: Bool = false {
+        didSet {
+            spiderEngine?.setCrawling(isCrawling)
+            if !isCrawling { endBrowserPhase() }
+        }
+    }
+    @Published var browsersOpen: Bool = false
+    @Published var humanChecks: [HumanCheck] = []
     @Published var statusMessage: String = "Подключаюсь к локальному бэкенду..."
     @Published var sessionId: String = ""
     @Published var currentWave: Int = 1
@@ -123,6 +131,8 @@ final class CrawlerClient: ObservableObject {
         currentWave = 1
         logs.removeAll()
         isCrawling = true
+        humanChecks.removeAll()
+        browsersOpen = browserMode
         statusMessage = targetLang == .ru ? "Паук пошёл по \(languages.count) языкам..." : "Spider hunting across \(languages.count) languages..."
         pushLog("> PORTAL OPEN: \(trimmed)")
 
@@ -143,6 +153,11 @@ final class CrawlerClient: ObservableObject {
         ]
 
         sendJSON(body)
+    }
+
+    private func endBrowserPhase() {
+        if browsersOpen { browsersOpen = false }
+        if !humanChecks.isEmpty { humanChecks.removeAll() }
     }
 
     func askFollowUp(question: String, targetLang: TargetLang) {
@@ -273,6 +288,25 @@ final class CrawlerClient: ObservableObject {
             followupQuery = dict["query"] as? String ?? ""
             spiderEngine?.triggerWavePulse()
             pushLog("⚡ WAVE \(currentWave): \(followupQuery)")
+
+        case "human_check":
+            let engine = dict["engine"] as? String ?? ""
+            let now = Date()
+            humanChecks.removeAll { $0.engine == engine }
+            humanChecks.append(HumanCheck(
+                engine: engine,
+                browser: dict["browser"] as? String ?? "",
+                startedAt: now,
+                deadline: now.addingTimeInterval(max(1, dict["seconds"] as? Double ?? 90))
+            ))
+            NSApp.requestUserAttention(.criticalRequest)
+
+        case "human_check_done":
+            let engine = dict["engine"] as? String ?? ""
+            humanChecks.removeAll { $0.engine == engine }
+
+        case "browsers_closed":
+            endBrowserPhase()
 
         case "log":
             if let msg = dict["message"] as? String { pushLog("> \(msg)") }

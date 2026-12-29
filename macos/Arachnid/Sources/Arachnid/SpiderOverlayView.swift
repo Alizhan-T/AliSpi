@@ -4,7 +4,7 @@ struct SpiderOverlayView: View {
     @ObservedObject var engine: SpiderEngine
 
     var body: some View {
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(paused: !engine.isAnimating || !engine.overlayEnabled)) { timeline in
             Canvas { context, _ in
                 let now = timeline.date.timeIntervalSinceReferenceDate
                 engine.step(now: now)
@@ -111,19 +111,23 @@ struct SpiderOverlayView: View {
         context.fill(Path(ellipseIn: discRect), with: .color(Color(red: 0.06, green: 0.06, blue: 0.08).opacity(0.92)))
         context.stroke(Path(ellipseIn: discRect), with: .color(col), lineWidth: node.state == .crawling ? 2.5 : 1.5)
 
-        let glyph = Text(node.type.shortGlyph).font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundColor(col)
+        let glyph = Text(node.type.shortGlyph).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(col)
         context.draw(glyph, at: center, anchor: .center)
 
         let badgeCenter = CGPoint(x: center.x + r * 0.82, y: center.y - r * 0.72)
         context.fill(Path(roundedRect: CGRect(x: badgeCenter.x - 11, y: badgeCenter.y - 7.5, width: 22, height: 15), cornerRadius: 4), with: .color(col))
-        context.draw(Text(node.lang).font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundColor(.black), at: badgeCenter, anchor: .center)
+        context.draw(Text(node.lang).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundColor(.black), at: badgeCenter, anchor: .center)
 
         let labelStr = node.state == .crawling
             ? "\(node.lang)→\(engine.targetLang.rawValue.uppercased())"
             : (node.wave == 2 ? "W2·\(node.source)" : node.source)
-        let bgRect = CGRect(x: center.x - 46, y: center.y + r + 4, width: 92, height: 16)
+        let label = context.resolve(
+            Text(labelStr).font(.system(size: 11, weight: .medium, design: .rounded)).foregroundColor(.white.opacity(0.92))
+        )
+        let labelWidth = label.measure(in: CGSize(width: 240, height: 20)).width + 12
+        let bgRect = CGRect(x: center.x - labelWidth / 2, y: center.y + r + 4, width: labelWidth, height: 18)
         context.fill(Path(roundedRect: bgRect, cornerRadius: 5), with: .color(Color.black.opacity(0.76)))
-        context.draw(Text(labelStr).font(.system(size: 9.5, weight: .medium, design: .rounded)).foregroundColor(.white.opacity(0.92)), at: CGPoint(x: center.x, y: center.y + r + 12), anchor: .center)
+        context.draw(label, at: CGPoint(x: center.x, y: center.y + r + 13), anchor: .center)
     }
 
     /// #5 Shadow Recluse — ultra-skinny matte-black organic predator with realistic drop shadows and 2 sharp crimson eyes.
@@ -170,12 +174,12 @@ struct SpiderOverlayView: View {
             // Slender tapered obsidian femur
             let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 1.85 * s, endHalfWidth: 1.1 * s)
             context.fill(femurPoly, with: .color(Color(red: 0.035, green: 0.038, blue: 0.05)))
-            context.stroke(femurPoly, with: .color(.white.opacity(0.16)), lineWidth: 0.45 * s)
+            context.stroke(femurPoly, with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
 
             // Needle-thin tapered black tibia/tarsus claw
             let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 1.05 * s, endHalfWidth: 0.18 * s)
             context.fill(tibiaPoly, with: .color(Color(red: 0.045, green: 0.048, blue: 0.062)))
-            context.stroke(tibiaPoly, with: .color(.white.opacity(0.10)), lineWidth: 0.35 * s)
+            context.stroke(tibiaPoly, with: .color(.white.opacity(0.34)), lineWidth: 0.55 * s)
         }
 
         // Ultra-skinny Shadow Recluse body in local rotated space
@@ -207,7 +211,7 @@ struct SpiderOverlayView: View {
                 )
                 fang.closeSubpath()
                 layerCtx.fill(fang, with: .color(Color(red: 0.04, green: 0.045, blue: 0.06)))
-                layerCtx.stroke(fang, with: .color(.white.opacity(0.22)), lineWidth: 0.65 * s)
+                layerCtx.stroke(fang, with: .color(.white.opacity(0.42)), lineWidth: 0.65 * s)
             }
 
             // Slim matte-black recluse abdomen
@@ -218,12 +222,12 @@ struct SpiderOverlayView: View {
                 height: (8.8 + breath * 0.3) * s
             )
             layerCtx.fill(Path(ellipseIn: abdRect), with: .color(Color(red: 0.032, green: 0.035, blue: 0.048)))
-            layerCtx.stroke(Path(ellipseIn: abdRect), with: .color(.white.opacity(0.14)), lineWidth: 0.7 * s)
+            layerCtx.stroke(Path(ellipseIn: abdRect), with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
 
             // Narrow matte-black violin cephalothorax
             let headRect = CGRect(x: -3.7 * s, y: -4.1 * s, width: 12.4 * s, height: 8.2 * s)
             layerCtx.fill(Path(ellipseIn: headRect), with: .color(Color(red: 0.038, green: 0.042, blue: 0.056)))
-            layerCtx.stroke(Path(ellipseIn: headRect), with: .color(.white.opacity(0.16)), lineWidth: 0.7 * s)
+            layerCtx.stroke(Path(ellipseIn: headRect), with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
 
             // ONLY 2 razor-sharp glowing crimson hunter eyes (pure Apple minimalism + terrifying realism)
             let eyeCol = spider.mode == .lunging || spider.mode == .chewing

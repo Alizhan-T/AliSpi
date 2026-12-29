@@ -131,12 +131,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hudPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hudPanel.delegate = self
 
-        let hudView = HUDView(client: crawlerClient, engine: spiderEngine) { [weak self] in
-            self?.hudPanel.orderOut(nil)
-        }
+        let hudView = HUDView(
+            client: crawlerClient,
+            engine: spiderEngine,
+            onSizeChange: { [weak self] size in
+                // Resize after the current layout pass
+                DispatchQueue.main.async { self?.fitHUDPanel(to: size) }
+            },
+            onHideHUD: { [weak self] in self?.hudPanel.orderOut(nil) }
+        )
         let hosting = NSHostingView(rootView: hudView)
         hosting.sizingOptions = [.intrinsicContentSize]
         hudPanel.contentView = hosting
+    }
+
+    /// Match the panel to its content, keeping the top edge and horizontal centre in place.
+    private func fitHUDPanel(to size: CGSize) {
+        var frame = hudPanel.frame
+        guard size.width > 1, size.height > 1, frame.size != size else { return }
+        frame = CGRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
+        if let visible = (hudPanel.screen ?? NSScreen.main)?.visibleFrame {
+            frame.origin.x = max(visible.minX, min(frame.origin.x, visible.maxX - size.width))
+            frame.origin.y = min(max(visible.minY, frame.origin.y), visible.maxY - size.height)
+        }
+        hudPanel.setFrame(frame, display: true)
+        syncHUDFrameToSpiderEngine()
     }
 
     private func setupMenuBar() {

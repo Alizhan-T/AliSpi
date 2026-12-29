@@ -12,22 +12,22 @@ struct KnowledgeGraphView: View {
             // Subtle Apple section header
             HStack(spacing: 8) {
                 Circle()
-                    .fill(client.isCrawling ? Color(red: 1.0, green: 0.22, blue: 0.38) : Color(red: 0.19, green: 0.82, blue: 0.45))
+                    .fill(client.isCrawling ? Color(red: 1.0, green: 0.78, blue: 0.16) : Color(red: 0.19, green: 0.82, blue: 0.45))
                     .frame(width: 7, height: 7)
                 Text(targetLang == .ru ? "Карта источников" : "Knowledge Graph")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer()
                 Text(targetLang == .ru ? "\(client.results.count) узлов · Волна \(client.currentWave)" : "\(client.results.count) nodes · Wave \(client.currentWave)")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.65))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
 
             // Constellation canvas
             GeometryReader { geo in
-                TimelineView(.animation) { timeline in
+                TimelineView(.animation(paused: !client.isCrawling)) { timeline in
                     let now = timeline.date.timeIntervalSinceReferenceDate
                     let layout = computeGraphLayout(size: geo.size, now: now)
 
@@ -70,7 +70,7 @@ struct KnowledgeGraphView: View {
                             with: .color(Color(red: 1.0, green: 0.22, blue: 0.38))
                         )
                         ctx.draw(
-                            Text("Q").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(.white),
+                            Text("Q").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundColor(.white),
                             at: layout.rootPos,
                             anchor: .center
                         )
@@ -81,7 +81,7 @@ struct KnowledgeGraphView: View {
                             ctx.fill(Path(ellipseIn: CGRect(x: hub.pos.x - r, y: hub.pos.y - r, width: r * 2, height: r * 2)), with: .color(Color(red: 0.12, green: 0.13, blue: 0.16)))
                             ctx.stroke(Path(ellipseIn: CGRect(x: hub.pos.x - r, y: hub.pos.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.32)), lineWidth: 1.1)
                             ctx.draw(
-                                Text(hub.lang).font(.system(size: 8.5, weight: .semibold, design: .rounded)).foregroundColor(.white.opacity(0.9)),
+                                Text(hub.lang).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundColor(.white.opacity(0.9)),
                                 at: hub.pos,
                                 anchor: .center
                             )
@@ -98,7 +98,7 @@ struct KnowledgeGraphView: View {
                             ctx.stroke(Path(ellipseIn: CGRect(x: node.pos.x - r, y: node.pos.y - r, width: r * 2, height: r * 2)), with: .color(col), lineWidth: node.isSelected ? 2.2 : 1.5)
 
                             ctx.draw(
-                                Text(node.item.source.prefix(15)).font(.system(size: 9, weight: .medium)).foregroundColor(node.isSelected ? .white : .white.opacity(0.68)),
+                                Text(node.item.source.prefix(15)).font(.system(size: 11, weight: .medium)).foregroundColor(node.isSelected ? .white : .white.opacity(0.68)),
                                 at: CGPoint(x: node.pos.x, y: node.pos.y + r + 9),
                                 anchor: .center
                             )
@@ -120,11 +120,11 @@ struct KnowledgeGraphView: View {
             if let lastLog = client.logs.last {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
-                    Text(lastLog)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.65))
+                    Text(lastLog)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.72))
                         .lineLimit(1)
                     Spacer()
                 }
