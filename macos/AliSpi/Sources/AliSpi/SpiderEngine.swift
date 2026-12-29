@@ -376,7 +376,7 @@ final class SpiderEngine: ObservableObject {
         let dt = rawDt * speedMultiplier
 
         let portal = portalPoint
-        let wantOpen: CGFloat = isActive ? 1.0 : (spiders.isEmpty ? 0.0 : 0.22)
+        let wantOpen: CGFloat = isActive ? 1.0 : (crawling ? 0.22 : 0.0)  // no portal while nothing is being hunted
         nestOpen += (wantOpen - nestOpen) * min(1, rawDt * 4.5)
 
         for i in nodes.indices {

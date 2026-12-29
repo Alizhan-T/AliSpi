@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Native Apple-style macOS Liquid Glass HUD with Spotlight search, dedicated Reset button,
+/// Content of the main window: Spotlight-style search, dedicated Reset button,
 /// clean Options popover, Knowledge Graph, Live Reader, and automatic MP4/folder export.
 struct HUDView: View {
     @ObservedObject var client: CrawlerClient
@@ -27,8 +27,10 @@ struct HUDView: View {
 
     @State private var modeBeforeBrowserSearch: HUDViewMode? = nil
 
-    var onSizeChange: (CGSize) -> Void
-    var onHideHUD: () -> Void
+    /// Mini mode is a small floating window of a fixed width; other modes fill a normal resizable window.
+    static let compactWidth: CGFloat = 720
+    var onCompactChange: (Bool) -> Void
+    var onCompactHeight: (CGFloat) -> Void
 
     private let langs6 = ["EN", "ZH", "JA", "DE", "KO", "RU"]
     private let langs10 = ["EN", "ZH", "JA", "DE", "KO", "RU", "FR", "ES", "PT", "IT"]
@@ -93,37 +95,27 @@ struct HUDView: View {
                 compactStatusBar
             }
         }
-        .frame(width: viewMode == .compact ? 720 : 940)
-        .frame(height: viewMode == .compact ? nil : 630)
-        .background(
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Color(red: 0.06, green: 0.065, blue: 0.085).opacity(0.74)
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.28), .white.opacity(0.08), .white.opacity(0.14)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-        )
+        .frame(width: viewMode == .compact ? Self.compactWidth : nil)
+        .fixedSize(horizontal: false, vertical: viewMode == .compact)
         .background(
             GeometryReader { geo in
                 Color.clear
-                    .onAppear { onSizeChange(geo.size) }
-                    .onChange(of: geo.size) { _, size in onSizeChange(size) }
+                    .onAppear { reportCompactHeight(geo.size.height) }
+                    .onChange(of: geo.size.height) { _, height in reportCompactHeight(height) }
             }
         )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(red: 0.06, green: 0.065, blue: 0.085).opacity(0.82)
+            }
+            .ignoresSafeArea()  // continue under the title bar
+        )
+        .onChange(of: viewMode) { _, mode in onCompactChange(mode == .compact) }
         .onChange(of: client.browsersOpen) { _, open in
             if !open { restoreModeAfterBrowserSearch() }
         }
-        .shadow(color: .black.opacity(0.45), radius: 34, x: 0, y: 16)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showSettings) {
             SettingsSheetView(client: client)
@@ -138,9 +130,7 @@ struct HUDView: View {
                 Circle()
                     .fill(client.isConnected ? Color(red: 0.19, green: 0.82, blue: 0.45) : Color.orange)
                     .frame(width: 8, height: 8)
-                Text("AliSpi")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .help(client.isConnected ? (targetLang == .ru ? "Паук готов" : "Ready") : (targetLang == .ru ? "Запускаюсь…" : "Starting…"))
             }
 
             // Native Apple Segmented Pill Switcher
@@ -237,21 +227,9 @@ struct HUDView: View {
             }
             .buttonStyle(.plain)
             .help(targetLang == .ru ? "API-ключи (BYOK / SearXNG)" : "API Keys (BYOK / SearXNG)")
-
-            // Hide to Menu Bar
-            Button(action: onHideHUD) {
-                Image(systemName: "minus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .background(Color.white.opacity(0.08))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .clipShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help(targetLang == .ru ? "Свернуть в менюбар" : "Hide to menu bar")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
+        .padding(.top, 6)
         .padding(.bottom, 10)
     }
 
@@ -820,6 +798,10 @@ struct HUDView: View {
         client.resetAll(lang: targetLang)
     }
 
+    private func reportCompactHeight(_ height: CGFloat) {
+        if viewMode == .compact { onCompactHeight(height) }
+    }
+
     private func restoreModeAfterBrowserSearch() {
         guard let mode = modeBeforeBrowserSearch else { return }
         modeBeforeBrowserSearch = nil
@@ -828,8 +810,9 @@ struct HUDView: View {
 
     private func launchSearch() {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if browserMode && viewMode != .compact {
-            // The panel floats above everything, so shrink it while real browser windows are in use
+        let isFullScreen = NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
+        if browserMode && viewMode != .compact && !isFullScreen {
+            // Browser windows would cover the app: keep progress and CAPTCHA requests visible in a small floating window
             modeBeforeBrowserSearch = viewMode
             viewMode = .compact
         }

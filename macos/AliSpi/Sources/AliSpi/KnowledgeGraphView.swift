@@ -175,7 +175,7 @@ struct KnowledgeGraphView: View {
     private func computeGraphLayout(size: CGSize, now: TimeInterval) -> GraphLayout {
         let rootPos = CGPoint(x: max(42, size.width * 0.14), y: size.height * 0.5)
         let activeLangs = Array(Set(client.expandedQueries.keys).union(Set(client.results.map(\.originalLang)))).sorted()
-        let langs = activeLangs.isEmpty ? ["EN", "ZH", "JA", "DE", "KO", "RU"] : activeLangs
+        let langs = activeLangs  // empty until a search starts
 
         var hubs: [HubNode] = []
         let hubX = size.width * 0.40

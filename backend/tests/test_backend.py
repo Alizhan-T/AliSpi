@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from alispi import __version__
 from alispi.config import RuntimeConfig, config as global_config
 from alispi.models import CrawlResult, RawCandidate
 from alispi.safety import check_query_safety, is_safe_candidate
@@ -20,7 +21,7 @@ def test_health_and_config_endpoints(monkeypatch) -> None:
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
-    assert resp.json()["version"] == "0.3.0"
+    assert resp.json()["version"] == __version__
 
     cfg_resp = client.get("/config")
     assert cfg_resp.status_code == 200

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- **A regular macOS window:** close, minimize and full-screen buttons, free resizing, and it no longer stays on top of other apps. The size and position are remembered.
+- **Mini mode** is now the only one that floats. It turns on by itself during a browser search, so progress and CAPTCHA requests stay visible.
+- Closing the window keeps AliSpi in the Dock; click the icon to open it again.
+- The source map no longer shows languages that are not being searched, and the portal circle appears only during a hunt.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.0
 
 First public release under the name **AliSpi** (previously Arachnid).
