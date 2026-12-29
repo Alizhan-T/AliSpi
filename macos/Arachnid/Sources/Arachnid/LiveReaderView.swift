@@ -1,31 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// Live document reading pane inspired by @buildwithbrock:
-/// Displays the currently crawled document/README/transcript while a mini neon wireframe spider
-/// crawls over the text lines and snaps neon yellow & hot-pink highlights onto extracted clauses.
+/// Apple-styled Live Reader pane with a mini obsidian-crimson predator spider highlighting extracted text.
 struct LiveReaderView: View {
     @ObservedObject var client: CrawlerClient
     var targetLang: TargetLang
 
     var body: some View {
         VStack(spacing: 0) {
-            // Reader header
+            // Header
             HStack(spacing: 8) {
-                Text("LIVE READER")
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.13, green: 0.85, blue: 0.95))
+                Text(targetLang == .ru ? "Живое чтение" : "Live Reader")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+
                 if let snap = client.activeReading {
                     Text("\(snap.lang) → \(targetLang.rawValue.uppercased())")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Color(red: 1.0, green: 0.18, blue: 0.48).opacity(0.24))
-                        .foregroundStyle(Color(red: 1.0, green: 0.45, blue: 0.65))
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color(red: 1.0, green: 0.22, blue: 0.38).opacity(0.2))
+                        .foregroundStyle(Color(red: 1.0, green: 0.45, blue: 0.56))
+                        .clipShape(Capsule())
+
                     Text(snap.source)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.65))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
                 }
                 Spacer()
@@ -33,112 +33,106 @@ struct LiveReaderView: View {
                     Button {
                         NSWorkspace.shared.open(url)
                     } label: {
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.7))
+                        Image(systemName: "arrow.up.right.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(.white.opacity(0.6))
                     }
                     .buttonStyle(.plain)
+                    .help(urlStr)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Color.white.opacity(0.03))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
 
-            // Document text + live wireframe spider highlighter overlay
             ZStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         if let snap = client.activeReading {
                             Text(snap.title)
-                                .font(.system(size: 12.5, weight: .bold))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(.white)
 
-                            // Highlighted clauses (neon yellow & hot-pink bars!)
                             if !snap.highlights.isEmpty {
                                 VStack(alignment: .leading, spacing: 6) {
                                     ForEach(Array(snap.highlights.enumerated()), id: \.offset) { idx, clause in
-                                        let isPink = idx % 2 == 1
-                                        let barColor = isPink
-                                            ? Color(red: 1.0, green: 0.18, blue: 0.48)
-                                            : Color(red: 0.98, green: 0.82, blue: 0.16)
+                                        let accent = idx % 2 == 1
+                                            ? Color(red: 1.0, green: 0.22, blue: 0.38)
+                                            : Color(red: 1.0, green: 0.78, blue: 0.16)
                                         Text(clause)
-                                            .font(.system(size: 11, design: .monospaced))
-                                            .foregroundStyle(.white.opacity(0.95))
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 4)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(.white.opacity(0.92))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
                                             .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(barColor.opacity(0.20))
+                                            .background(accent.opacity(0.14))
                                             .overlay(
-                                                Rectangle()
-                                                    .fill(barColor)
-                                                    .frame(width: 2.5),
+                                                RoundedRectangle(cornerRadius: 2)
+                                                    .fill(accent)
+                                                    .frame(width: 2.5)
+                                                    .padding(.vertical, 4),
                                                 alignment: .leading
                                             )
-                                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
                                 }
                             } else {
                                 Text(snap.excerpt)
-                                    .font(.system(size: 11, design: .monospaced))
+                                    .font(.system(size: 12))
                                     .foregroundStyle(.white.opacity(0.75))
                             }
                         } else {
                             VStack(alignment: .leading, spacing: 6) {
+                                Text(targetLang == .ru ? "Готов к охоте" : "Ready to hunt")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.8))
                                 Text(targetLang == .ru
-                                     ? "Ожидание документа..."
-                                     : "Awaiting live document stream...")
-                                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                Text(targetLang == .ru
-                                     ? "Когда паук найдёт README, субтитры YouTube, тред Reddit или статью — он начнёт ползать прямо по тексту и подсвечивать ключевые факты."
-                                     : "As the spider discovers GitHub READMEs, YouTube transcripts, Reddit threads, or papers, it crawls right across the text and highlights key claims.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                     ? "Введи любой запрос сверху — паук-хищник пройдётся по 6–10 языкам, подсветит главное прямо здесь и сложит результаты + MP4 видео в папку на Рабочем столе."
+                                     : "Enter any query above — the predator spider will hunt across 6–10 languages, highlight key insights here, and save results + MP4 videos to your Desktop.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.white.opacity(0.48))
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            .padding(.top, 12)
+                            .padding(.top, 8)
                         }
 
-                        // Cross-lingual synthesized summary box
                         if !client.summary.isEmpty {
-                            Divider().overlay(Color.white.opacity(0.12))
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(targetLang == .ru ? "AI-ВЫЖИМКА" : "SYNTHESIS")
-                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(Color(red: 0.16, green: 0.86, blue: 0.56))
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label(targetLang == .ru ? "Сводка" : "Summary", systemImage: "sparkles")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color(red: 0.19, green: 0.82, blue: 0.45))
                                 Text(client.summary)
-                                    .font(.system(size: 11))
+                                    .font(.system(size: 12))
                                     .foregroundStyle(.white.opacity(0.85))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            .padding(8)
+                            .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(red: 0.16, green: 0.86, blue: 0.56).opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .background(Color.white.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
 
-                        // Latest Ask Results answer if present
                         if let ans = client.lastAskAnswer {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("ASK: \(ans.question)")
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(Color(red: 0.98, green: 0.76, blue: 0.18))
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(ans.question)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.16))
                                 Text(ans.answer)
-                                    .font(.system(size: 11))
+                                    .font(.system(size: 12))
                                     .foregroundStyle(.white.opacity(0.92))
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !ans.citations.isEmpty {
                                     ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 5) {
+                                        HStack(spacing: 6) {
                                             ForEach(ans.citations.prefix(4)) { cit in
                                                 Button {
                                                     if let u = URL(string: cit.url) { NSWorkspace.shared.open(u) }
                                                 } label: {
                                                     Text("[\(cit.index)] \(cit.source)")
-                                                        .font(.system(size: 9.5, design: .monospaced))
-                                                        .padding(.horizontal, 6)
-                                                        .padding(.vertical, 2.5)
+                                                        .font(.system(size: 10.5, weight: .medium))
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 3.5)
                                                         .background(Color.white.opacity(0.08))
-                                                        .foregroundStyle(Color(red: 0.13, green: 0.85, blue: 0.95))
+                                                        .foregroundStyle(Color(red: 0.2, green: 0.78, blue: 0.98))
                                                         .clipShape(Capsule())
                                                 }
                                                 .buttonStyle(.plain)
@@ -147,73 +141,75 @@ struct LiveReaderView: View {
                                     }
                                 }
                             }
-                            .padding(8)
+                            .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(red: 0.98, green: 0.76, blue: 0.18).opacity(0.09))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .background(Color(red: 1.0, green: 0.78, blue: 0.16).opacity(0.09))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                     }
-                    .padding(11)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
                 }
 
-                // Mini wireframe reader spider crawling over the text while crawling is active!
+                // Mini predator spider stalking across the document lines during active crawl
                 if client.isCrawling {
                     TimelineView(.animation) { timeline in
                         let t = timeline.date.timeIntervalSinceReferenceDate
                         Canvas { ctx, size in
-                            drawMiniReaderSpider(ctx: &ctx, size: size, t: t)
+                            drawMiniPredator(ctx: &ctx, size: size, t: t)
                         }
                     }
                     .allowsHitTesting(false)
                 }
             }
-            .background(Color(red: 0.03, green: 0.04, blue: 0.068))
         }
+        .background(Color.black.opacity(0.22))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.8)
+        )
     }
 
-    private func drawMiniReaderSpider(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
-        let cx = size.width * (0.55 + 0.24 * CGFloat(sin(t * 1.4)))
-        let cy = min(size.height - 50, max(50, 75 + CGFloat((t * 36).truncatingRemainder(dividingBy: Double(max(80, size.height - 130))))))
+    private func drawMiniPredator(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
+        let cx = size.width * (0.58 + 0.20 * CGFloat(sin(t * 1.5)))
+        let cy = min(size.height - 46, max(46, 68 + CGFloat((t * 42).truncatingRemainder(dividingBy: Double(max(80, size.height - 120))))))
         let pos = CGPoint(x: cx, y: cy)
-        let neon = Color(red: 1.0, green: 0.18, blue: 0.48)
-        let laser = Color(red: 0.98, green: 0.82, blue: 0.18)
+        let crimson = Color(red: 1.0, green: 0.17, blue: 0.33)
+        let laser = Color(red: 1.0, green: 0.78, blue: 0.16)
 
-        // Reaching highlight laser leg snapping onto left-aligned text lines!
-        let reachTarget = CGPoint(x: max(18, cx - 125), y: cy + CGFloat(sin(t * 5.2)) * 14)
+        // Highlight scanner beam
+        let reach = CGPoint(x: max(18, cx - 120), y: cy + CGFloat(sin(t * 5.6)) * 12)
         var beam = Path()
         beam.move(to: pos)
-        beam.addLine(to: reachTarget)
+        beam.addLine(to: reach)
         ctx.stroke(beam, with: .color(laser.opacity(0.85)), lineWidth: 1.6)
-        ctx.fill(
-            Path(roundedRect: CGRect(x: reachTarget.x - 4, y: reachTarget.y - 6, width: 68, height: 12), cornerRadius: 2),
-            with: .color(laser.opacity(0.26))
-        )
+        ctx.fill(Path(roundedRect: CGRect(x: reach.x - 4, y: reach.y - 6, width: 72, height: 12), cornerRadius: 3), with: .color(laser.opacity(0.22)))
 
-        // 8 thin procedural wireframe legs oscillating in stepping gait
+        // 8 sharp obsidian-crimson predator legs
         for side in [-1.0, 1.0] as [CGFloat] {
             for idx in 0..<4 {
-                let baseAng = (side < 0 ? CGFloat.pi : 0) + (CGFloat(idx) - 1.5) * 0.42 * side
-                let stepOsc = CGFloat(sin(t * 9.0 + Double(idx) * 1.5 + (side < 0 ? 0 : 2.1))) * 5.5
-                let knee = CGPoint(
-                    x: pos.x + cos(baseAng) * 20,
-                    y: pos.y + sin(baseAng) * 16 - 5 + stepOsc * 0.4
-                )
-                let foot = CGPoint(
-                    x: pos.x + cos(baseAng) * 38,
-                    y: pos.y + sin(baseAng) * 32 + stepOsc
-                )
-                var leg = Path()
-                leg.move(to: pos)
-                leg.addLine(to: knee)
-                leg.addLine(to: foot)
-                ctx.stroke(leg, with: .color(neon.opacity(0.28)), lineWidth: 3.4)
-                ctx.stroke(leg, with: .color(neon), lineWidth: 1.25)
-                ctx.fill(Path(ellipseIn: CGRect(x: knee.x - 1.8, y: knee.y - 1.8, width: 3.6, height: 3.6)), with: .color(.white))
+                let baseAng = (side < 0 ? CGFloat.pi : 0) + (CGFloat(idx) - 1.5) * 0.44 * side
+                let stepOsc = CGFloat(sin(t * 10.5 + Double(idx) * 1.5 + (side < 0 ? 0 : 2.1))) * 6.0
+                let knee = CGPoint(x: pos.x + cos(baseAng) * 20, y: pos.y + sin(baseAng) * 16 - 5 + stepOsc * 0.4)
+                let foot = CGPoint(x: pos.x + cos(baseAng) * 39, y: pos.y + sin(baseAng) * 32 + stepOsc)
+
+                var femur = Path()
+                femur.move(to: pos); femur.addLine(to: knee)
+                ctx.stroke(femur, with: .color(Color(red: 0.08, green: 0.09, blue: 0.12)), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
+                ctx.stroke(femur, with: .color(crimson), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+
+                var tibia = Path()
+                tibia.move(to: knee); tibia.addLine(to: foot)
+                ctx.stroke(tibia, with: .color(.white.opacity(0.7)), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+                ctx.fill(Path(ellipseIn: CGRect(x: knee.x - 1.8, y: knee.y - 1.8, width: 3.6, height: 3.6)), with: .color(crimson))
             }
         }
 
-        // Minimalist central node body
-        ctx.fill(Path(ellipseIn: CGRect(x: pos.x - 5.5, y: pos.y - 5.5, width: 11, height: 11)), with: .color(Color.black.opacity(0.85)))
-        ctx.stroke(Path(ellipseIn: CGRect(x: pos.x - 5.5, y: pos.y - 5.5, width: 11, height: 11)), with: .color(neon), lineWidth: 1.5)
+        // Armored core + glowing eyes
+        ctx.fill(Path(ellipseIn: CGRect(x: pos.x - 7, y: pos.y - 6, width: 14, height: 12)), with: .color(Color(red: 0.06, green: 0.06, blue: 0.09)))
+        ctx.stroke(Path(ellipseIn: CGRect(x: pos.x - 7, y: pos.y - 6, width: 14, height: 12)), with: .color(crimson), lineWidth: 1.4)
+        ctx.fill(Path(ellipseIn: CGRect(x: pos.x - 3.5, y: pos.y - 2, width: 2.5, height: 2.5)), with: .color(crimson))
+        ctx.fill(Path(ellipseIn: CGRect(x: pos.x + 1.0, y: pos.y - 2, width: 2.5, height: 2.5)), with: .color(crimson))
     }
 }

@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+/// Native Apple-style macOS Liquid Glass HUD with Spotlight search, dedicated Reset button,
+/// clean Options popover, Knowledge Graph, Live Reader, and automatic MP4/folder export.
 struct HUDView: View {
     @ObservedObject var client: CrawlerClient
     @ObservedObject var engine: SpiderEngine
@@ -12,10 +14,11 @@ struct HUDView: View {
     @State private var deepResearch: Bool = false
     @State private var allTenLanguages: Bool = false
     @State private var saveToFolder: Bool = true
-    @State private var downloadVideos: Bool = false
+    @State private var downloadVideos: Bool = true
     @State private var enabledSources: Set<SourceType> = Set(SourceType.allCases)
     @State private var activeFilter: SourceType? = nil
     @State private var selectedResultId: String? = nil
+    @State private var showOptions: Bool = false
     @State private var showSettings: Bool = false
     @State private var expandedOrigIds: Set<String> = []
     @State private var copiedId: String? = nil
@@ -26,9 +29,9 @@ struct HUDView: View {
     private let langs10 = ["EN", "ZH", "JA", "DE", "KO", "RU", "FR", "ES", "PT", "IT"]
 
     private let presets: [(label: String, query: String)] = [
-        ("Swift Metal шейдеры", "Swift Metal particle compute shader tutorial"),
-        ("AI краулеры 2026", "open source AI web crawler LLM Python"),
-        ("Локальный LLM агент", "local multi agent streaming FastAPI SwiftUI")
+        ("Swift Metal", "Swift Metal particle compute shader tutorial"),
+        ("AI краулеры", "open source AI web crawler LLM Python"),
+        ("Elden Ring гайд", "Elden Ring complete walkthrough guide")
     ]
 
     var filteredResults: [CrawlResultItem] {
@@ -36,263 +39,329 @@ struct HUDView: View {
         return client.results.filter { $0.type == filter }
     }
 
+    private func modeTitle(_ mode: HUDViewMode) -> String {
+        switch (mode, targetLang) {
+        case (.split, .ru): return "Граф"
+        case (.split, .en): return "Graph"
+        case (.results, .ru): return "Список"
+        case (.results, .en): return "List"
+        case (.compact, .ru): return "Мини"
+        case (.compact, .en): return "Mini"
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            topTerminalBar
-            Divider().overlay(Color.white.opacity(0.1))
-            searchBarSection
+            appleToolbar
+            spotlightSearchBar
 
             if viewMode != .compact {
                 if !client.expandedQueries.isEmpty {
-                    languageFanoutStrip
+                    languageChipsBar
                 }
 
-                Divider().overlay(Color.white.opacity(0.1))
-
                 if viewMode == .split {
-                    splitWorkspace
+                    HStack(spacing: 10) {
+                        KnowledgeGraphView(
+                            client: client,
+                            engine: engine,
+                            selectedResultId: $selectedResultId,
+                            targetLang: targetLang
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        LiveReaderView(client: client, targetLang: targetLang)
+                            .frame(width: 390)
+                            .frame(maxHeight: .infinity)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                    .frame(maxHeight: .infinity)
                 } else {
                     resultsListView
                 }
 
-                Divider().overlay(Color.white.opacity(0.1))
-                askBottomBar
+                appleAskFooter
             } else {
-                compactTicker
+                compactStatusBar
             }
         }
-        .frame(width: viewMode == .compact ? 660 : 940)
-        .frame(height: viewMode == .compact ? nil : 620)
-        .background(Color(red: 0.03, green: 0.04, blue: 0.068).opacity(0.95))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+        .frame(width: viewMode == .compact ? 640 : 940)
+        .frame(height: viewMode == .compact ? nil : 630)
+        .background(
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(red: 0.06, green: 0.065, blue: 0.085).opacity(0.74)
+            }
         )
-        .shadow(color: .black.opacity(0.55), radius: 30, x: 0, y: 14)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.28), .white.opacity(0.08), .white.opacity(0.14)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+        )
+        .shadow(color: .black.opacity(0.45), radius: 34, x: 0, y: 16)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showSettings) {
             SettingsSheetView(client: client)
         }
     }
 
-    // MARK: - Cyber-Terminal Header
-    private var topTerminalBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
+    // MARK: - Clean Apple Unified Titlebar
+    private var appleToolbar: some View {
+        HStack(spacing: 12) {
+            // App identity + subtle live indicator
+            HStack(spacing: 8) {
                 Circle()
-                    .fill(client.isConnected ? Color(red: 0.16, green: 0.86, blue: 0.56) : Color.orange)
-                    .frame(width: 7, height: 7)
-                Text("ARACHNID")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                    .fill(client.isConnected ? Color(red: 0.19, green: 0.82, blue: 0.45) : Color.orange)
+                    .frame(width: 8, height: 8)
+                Text("Arachnid")
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
-                Text("v0.2")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(Color(red: 1.0, green: 0.18, blue: 0.48))
             }
 
-            // View Mode Tabs (SPLIT | RESULTS | COMPACT)
-            HStack(spacing: 3) {
+            // Native Apple Segmented Pill Switcher
+            HStack(spacing: 2) {
                 ForEach(HUDViewMode.allCases, id: \.self) { mode in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                             viewMode = mode
                         }
                     } label: {
-                        Text(mode.rawValue)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3.5)
-                            .background(viewMode == mode ? Color(red: 0.98, green: 0.76, blue: 0.18) : Color.white.opacity(0.06))
-                            .foregroundStyle(viewMode == mode ? .black : .white.opacity(0.72))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                        Text(modeTitle(mode))
+                            .font(.system(size: 12, weight: viewMode == mode ? .semibold : .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background(viewMode == mode ? Color.white.opacity(0.16) : Color.clear)
+                            .foregroundStyle(viewMode == mode ? .white : .white.opacity(0.6))
+                            .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
+            .padding(3)
+            .background(Color.black.opacity(0.24))
+            .clipShape(Capsule())
 
             Spacer()
 
-            // Language Output RU / EN
-            HStack(spacing: 2) {
-                ForEach(TargetLang.allCases, id: \.self) { lg in
-                    Button {
-                        targetLang = lg
-                    } label: {
-                        Text(lg.rawValue.uppercased())
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(targetLang == lg ? Color(red: 0.13, green: 0.85, blue: 0.95) : Color.clear)
-                            .foregroundStyle(targetLang == lg ? .black : .white.opacity(0.65))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(2)
-            .background(Color.white.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-
-            // 6 vs 10 Languages
-            togglePill(
-                label: allTenLanguages ? "10 LANGS" : "6 LANGS",
-                active: allTenLanguages,
-                color: Color(red: 0.13, green: 0.85, blue: 0.95)
-            ) { allTenLanguages.toggle() }
-
-            // Deep Research (2 Waves)
-            togglePill(
-                label: deepResearch ? "DEEP ×2" : "FAST ×1",
-                active: deepResearch,
-                color: Color(red: 0.98, green: 0.76, blue: 0.18)
-            ) { deepResearch.toggle() }
-
-            // Auto-save to Desktop folder & optional MP4 download
-            togglePill(
-                label: saveToFolder ? "SAVE ON" : "SAVE OFF",
-                active: saveToFolder,
-                color: Color(red: 0.16, green: 0.86, blue: 0.56)
-            ) { saveToFolder.toggle() }
-
-            if saveToFolder {
-                togglePill(
-                    label: "+MP4",
-                    active: downloadVideos,
-                    color: Color(red: 1.0, green: 0.22, blue: 0.48)
-                ) { downloadVideos.toggle() }
-            }
-
+            // Open Saved Desktop Folder (appears cleanly once saved!)
             if !client.lastExportPath.isEmpty {
                 Button {
                     NSWorkspace.shared.open(URL(fileURLWithPath: client.lastExportPath))
                 } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 5) {
                         Image(systemName: "folder.fill")
-                        Text(targetLang == .ru ? "Папка" : "Folder")
+                            .font(.system(size: 11.5))
+                        Text(client.exportedVideosCount > 0
+                             ? (targetLang == .ru ? "Папка · \(client.exportedVideosCount) MP4" : "Folder · \(client.exportedVideosCount) MP4")
+                             : (targetLang == .ru ? "Папка" : "Folder"))
+                            .font(.system(size: 12, weight: .medium))
                     }
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3.5)
-                    .background(Color(red: 0.16, green: 0.86, blue: 0.56))
-                    .foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color(red: 0.19, green: 0.82, blue: 0.45).opacity(0.22))
+                    .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.58))
+                    .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help(client.lastExportPath)
             }
 
-            // 1 Spider vs Swarm x3
-            togglePill(
-                label: engine.swarmMode ? "SWARM ×3" : "1 SPIDER",
-                active: engine.swarmMode,
-                color: Color(red: 1.0, green: 0.18, blue: 0.48)
-            ) { engine.swarmMode.toggle() }
+            // Dedicated Reset ("Сброс") button
+            Button(action: performReset) {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 11.5, weight: .medium))
+                    Text(targetLang == .ru ? "Сброс" : "Reset")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.08))
+                .foregroundStyle(.white.opacity(0.85))
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(targetLang == .ru ? "Очистить поиск, граф и вернуть паука" : "Clear search, graph, and recall spider")
 
-            // Speed cycle (1x -> 2x -> 4x)
+            // Clean Options Popover (all switches neatly tucked inside!)
             Button {
-                engine.speedMultiplier = engine.speedMultiplier == 1.0 ? 2.0 : (engine.speedMultiplier == 2.0 ? 4.0 : 1.0)
+                showOptions.toggle()
             } label: {
-                Text("\(Int(engine.speedMultiplier))x")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.07))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .background(showOptions ? Color.white.opacity(0.18) : Color.white.opacity(0.08))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .clipShape(Circle())
             }
             .buttonStyle(.plain)
-            .help("Скорость паука")
-
-            // Overlay eye, recall, settings, hide
-            Button { engine.overlayEnabled.toggle() } label: {
-                Image(systemName: engine.overlayEnabled ? "eye.fill" : "eye.slash")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(engine.overlayEnabled ? Color(red: 1.0, green: 0.18, blue: 0.48) : .white.opacity(0.45))
+            .help(targetLang == .ru ? "Параметры охоты и сохранения" : "Crawl & export options")
+            .popover(isPresented: $showOptions, arrowEdge: .bottom) {
+                optionsPopover
             }
-            .buttonStyle(.plain)
 
-            Button { client.cancelCrawl() } label: {
-                Image(systemName: "arrow.uturn.up.circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            .buttonStyle(.plain)
-
+            // API Keys Settings
             Button { showSettings = true } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                Image(systemName: "key.horizontal")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.08))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            .help(targetLang == .ru ? "API-ключи (BYOK / SearXNG)" : "API Keys (BYOK / SearXNG)")
 
+            // Hide to Menu Bar
             Button(action: onHideHUD) {
-                Image(systemName: "minus.circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                Image(systemName: "minus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.08))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            .help(targetLang == .ru ? "Свернуть в менюбар" : "Hide to menu bar")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.white.opacity(0.03))
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
     }
 
-    private func togglePill(label: String, active: Bool, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3.5)
-                .background(active ? color.opacity(0.22) : Color.white.opacity(0.06))
-                .foregroundStyle(active ? color : .white.opacity(0.65))
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(active ? color.opacity(0.6) : Color.clear, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+    // MARK: - Apple Options Popover
+    private var optionsPopover: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(targetLang == .ru ? "Параметры Arachnid" : "Arachnid Options")
+                .font(.system(size: 13.5, weight: .semibold))
+
+            HStack {
+                Text(targetLang == .ru ? "Язык ответа" : "Output language")
+                    .font(.system(size: 12.5))
+                Spacer()
+                Picker("", selection: $targetLang) {
+                    Text("Русский").tag(TargetLang.ru)
+                    Text("English").tag(TargetLang.en)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+            }
+
+            Divider().opacity(0.25)
+
+            Toggle(targetLang == .ru ? "Искать на 10 языках (вместо 6)" : "Search 10 languages (instead of 6)", isOn: $allTenLanguages)
+                .font(.system(size: 12.5))
+            Toggle(targetLang == .ru ? "Глубокий поиск (2 волны)" : "Deep Research (2 waves)", isOn: $deepResearch)
+                .font(.system(size: 12.5))
+            Toggle(targetLang == .ru ? "Рой хищников (×3 паука)" : "Predator Swarm (×3 spiders)", isOn: $engine.swarmMode)
+                .font(.system(size: 12.5))
+            Toggle(targetLang == .ru ? "Паук поверх всех окон" : "Desktop spider overlay", isOn: $engine.overlayEnabled)
+                .font(.system(size: 12.5))
+
+            HStack {
+                Text(targetLang == .ru ? "Скорость паука" : "Spider speed")
+                    .font(.system(size: 12.5))
+                Spacer()
+                Picker("", selection: $engine.speedMultiplier) {
+                    Text("1×").tag(CGFloat(1.0))
+                    Text("2×").tag(CGFloat(2.0))
+                    Text("4×").tag(CGFloat(4.0))
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 120)
+            }
+
+            Divider().opacity(0.25)
+
+            Toggle(targetLang == .ru ? "Сохранять в папку на Рабочий стол" : "Auto-save folder to Desktop", isOn: $saveToFolder)
+                .font(.system(size: 12.5))
+            Toggle(targetLang == .ru ? "Скачивать найденные видео (.mp4)" : "Download found videos (.mp4)", isOn: $downloadVideos)
+                .font(.system(size: 12.5))
+                .disabled(!saveToFolder)
         }
-        .buttonStyle(.plain)
+        .padding(16)
+        .frame(width: 310)
     }
 
-    // MARK: - Search & Source Bar
-    private var searchBarSection: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color(red: 1.0, green: 0.18, blue: 0.48))
+    // MARK: - Hero Spotlight Search Bar
+    private var spotlightSearchBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                HStack(spacing: 9) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+
                     TextField(
                         targetLang == .ru
-                            ? "Поиск по всему открытому вебу (GitHub, YouTube, Bilibili, Reddit, SO, arXiv, OpenAlex, Habr, Qiita)..."
-                            : "Search the entire open web (GitHub, YouTube, Bilibili, Reddit, SO, arXiv, OpenAlex, Qiita)...",
+                            ? "Что найти? Видео, GitHub, гайды, статьи на всех языках..."
+                            : "Search anything: videos, GitHub, guides, papers across all languages...",
                         text: $query
                     )
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .font(.system(size: 14.5))
                     .foregroundStyle(.white)
                     .onSubmit { launchSearch() }
+
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(0.38))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Color.white.opacity(0.06))
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .background(Color.white.opacity(0.085))
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
+                )
 
                 Button(action: launchSearch) {
-                    HStack(spacing: 5) {
-                        Image(systemName: client.isCrawling ? "bolt.circle.fill" : "bolt.fill")
-                        Text(targetLang == .ru ? "ВЫПУСТИТЬ" : "DEPLOY")
-                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                    HStack(spacing: 6) {
+                        if client.isCrawling {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 12.5))
+                        }
+                        Text(targetLang == .ru ? "Найти" : "Hunt")
+                            .font(.system(size: 13.5, weight: .semibold))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7.5)
-                    .background(Color(red: 1.0, green: 0.18, blue: 0.48))
+                    .padding(.horizontal, 18)
+                    .frame(height: 42)
+                    .background(
+                        LinearGradient(
+                            colors: [Color(red: 1.0, green: 0.22, blue: 0.38), Color(red: 0.88, green: 0.12, blue: 0.34)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
-            HStack(spacing: 6) {
+            // Subtle source selectors + presets
+            HStack(spacing: 7) {
                 ForEach(SourceType.allCases, id: \.self) { src in
                     let on = enabledSources.contains(src)
                     let col = engine.colorFor(src)
@@ -300,10 +369,10 @@ struct HUDView: View {
                         if on && enabledSources.count > 1 { enabledSources.remove(src) }
                         else { enabledSources.insert(src) }
                     } label: {
-                        Text("\(src.shortGlyph) \(src.label(lang: targetLang))")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
+                        Text(src.label(lang: targetLang))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
                             .background(on ? col.opacity(0.18) : Color.white.opacity(0.04))
                             .foregroundStyle(on ? col : .white.opacity(0.45))
                             .clipShape(Capsule())
@@ -311,88 +380,72 @@ struct HUDView: View {
                     .buttonStyle(.plain)
                 }
 
-                Divider().frame(height: 12).overlay(Color.white.opacity(0.18))
+                Spacer()
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(presets, id: \.query) { preset in
-                            Button {
-                                query = preset.query
-                                launchSearch()
-                            } label: {
-                                Text(preset.label)
-                                    .font(.system(size: 10, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Color.white.opacity(0.05))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
+                HStack(spacing: 6) {
+                    ForEach(presets, id: \.query) { preset in
+                        Button {
+                            query = preset.query
+                            launchSearch()
+                        } label: {
+                            Text(preset.label)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.58))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(Color.white.opacity(0.055))
+                                .clipShape(Capsule())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
     }
 
-    private var languageFanoutStrip: some View {
+    private var languageChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 ForEach(langs10, id: \.self) { code in
                     if let qText = client.expandedQueries[code] {
                         let hits = client.langHits[code] ?? 0
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             Text(code)
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(hits > 0 ? Color(red: 0.98, green: 0.76, blue: 0.18) : .white.opacity(0.6))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(hits > 0 ? .white : .white.opacity(0.55))
                             Text(qText)
-                                .font(.system(size: 9.5))
+                                .font(.system(size: 10.5))
                                 .foregroundStyle(.white.opacity(0.55))
                                 .lineLimit(1)
-                                .frame(maxWidth: 80)
+                                .frame(maxWidth: 90)
                             if hits > 0 {
                                 Text("\(hits)")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .padding(.horizontal, 4)
-                                    .background(Color(red: 0.98, green: 0.76, blue: 0.18))
-                                    .foregroundStyle(.black)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color(red: 1.0, green: 0.22, blue: 0.38))
+                                    .foregroundStyle(.white)
                                     .clipShape(Capsule())
                             }
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(Color.white.opacity(hits > 0 ? 0.08 : 0.03))
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(Color.white.opacity(hits > 0 ? 0.10 : 0.04))
+                        .clipShape(Capsule())
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
         }
     }
 
-    // MARK: - SPLIT Mode (Graph Left + Live Wireframe Reader Right)
-    private var splitWorkspace: some View {
-        HStack(spacing: 0) {
-            KnowledgeGraphView(client: client, engine: engine, selectedResultId: $selectedResultId)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider().overlay(Color.white.opacity(0.12))
-
-            LiveReaderView(client: client, targetLang: targetLang)
-                .frame(width: 410)
-                .frame(maxHeight: .infinity)
-        }
-        .frame(maxHeight: .infinity)
-    }
-
-    // MARK: - RESULTS Mode (Full Filterable Cards)
+    // MARK: - Results List View
     private var resultsListView: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 5) {
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
                 filterPill(title: targetLang == .ru ? "Все (\(client.results.count))" : "All (\(client.results.count))", type: nil)
                 ForEach(SourceType.allCases, id: \.self) { src in
                     let count = client.results.filter { $0.type == src }.count
@@ -400,13 +453,12 @@ struct HUDView: View {
                 }
                 Spacer()
                 if client.elapsedSeconds > 0 {
-                    Text(String(format: "%.1fs · W%d", client.elapsedSeconds, client.currentWave))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.55))
+                    Text(String(format: "%.1fs", client.elapsedSeconds))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.45))
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
+            .padding(.horizontal, 16)
 
             ScrollView {
                 LazyVStack(spacing: 8) {
@@ -414,8 +466,8 @@ struct HUDView: View {
                         resultCard(item)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
         }
         .frame(maxHeight: .infinity)
@@ -425,11 +477,11 @@ struct HUDView: View {
         let selected = activeFilter == type
         return Button { activeFilter = type } label: {
             Text(title)
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3.5)
-                .background(selected ? Color(red: 1.0, green: 0.18, blue: 0.48) : Color.white.opacity(0.06))
-                .foregroundStyle(selected ? .white : .white.opacity(0.75))
+                .font(.system(size: 11.5, weight: .medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .background(selected ? Color.white.opacity(0.18) : Color.white.opacity(0.05))
+                .foregroundStyle(selected ? .white : .white.opacity(0.65))
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -439,33 +491,23 @@ struct HUDView: View {
         let col = engine.colorFor(item.type)
         let showOrig = expandedOrigIds.contains(item.id)
 
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
                 Text(item.type.label(lang: targetLang))
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(col)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
                     .background(col.opacity(0.16))
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .clipShape(Capsule())
 
-                if let w = item.wave, w > 1 {
-                    Text("W\(w)")
-                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Color(red: 0.98, green: 0.76, blue: 0.18).opacity(0.22))
-                        .foregroundStyle(Color(red: 0.98, green: 0.76, blue: 0.18))
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                }
-
-                Text("\(item.originalLang)→\(item.targetLang.rawValue.uppercased())")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.55))
+                Text("\(item.originalLang) → \(item.targetLang.rawValue.uppercased())")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
 
                 Text(item.source)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
 
                 Spacer()
@@ -474,17 +516,17 @@ struct HUDView: View {
                     Button(showOrig ? (targetLang == .ru ? "Скрыть" : "Hide") : (targetLang == .ru ? "Оригинал" : "Original")) {
                         if showOrig { expandedOrigIds.remove(item.id) } else { expandedOrigIds.insert(item.id) }
                     }
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 11, weight: .medium))
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color(red: 0.13, green: 0.85, blue: 0.95))
+                    .foregroundStyle(Color(red: 0.2, green: 0.78, blue: 0.98))
                 }
 
                 Button {
                     if let u = URL(string: item.url) { NSWorkspace.shared.open(u) }
                 } label: {
-                    Image(systemName: "arrow.up.right.square")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.65))
+                    Image(systemName: "arrow.up.right.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
                 .buttonStyle(.plain)
             }
@@ -493,136 +535,142 @@ struct HUDView: View {
                 if let u = URL(string: item.url) { NSWorkspace.shared.open(u) }
             } label: {
                 Text(item.translatedTitle)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
 
             Text(item.translatedSnippet)
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(3)
 
             if showOrig {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.originalTitle).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.85))
-                    Text(item.originalSnippet).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(3)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.originalTitle).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+                    Text(item.originalSnippet).font(.system(size: 11)).foregroundStyle(.white.opacity(0.58)).lineLimit(3)
                 }
-                .padding(7)
+                .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
             if let code = item.extra?.code, !code.isEmpty {
                 HStack {
-                    Text(code).font(.system(size: 10, design: .monospaced)).foregroundStyle(Color(red: 0.16, green: 0.86, blue: 0.56)).lineLimit(1)
+                    Text(code).font(.system(size: 11, design: .monospaced)).foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.58)).lineLimit(1)
                     Spacer()
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(code, forType: .string)
                         copiedId = item.id
                     } label: {
-                        Image(systemName: copiedId == item.id ? "checkmark" : "doc.on.doc").font(.system(size: 10.5))
+                        Image(systemName: copiedId == item.id ? "checkmark" : "doc.on.doc").font(.system(size: 11))
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.black.opacity(0.4))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.black.opacity(0.35))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
             if let timestamps = item.extra?.timestamps, !timestamps.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(timestamps.prefix(3), id: \.self) { ts in
-                        Text("• \(ts)").font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                        Text("• \(ts)").font(.system(size: 11)).foregroundStyle(.white.opacity(0.58)).lineLimit(1)
                     }
                 }
             }
 
             if !item.meta.isEmpty {
-                Text(item.meta).font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.42))
+                Text(item.meta).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
             }
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.035))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.8))
     }
 
-    // MARK: - Bottom Ask Results Follow-Up Bar
-    private var askBottomBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Text("ASK")
-                    .font(.system(size: 9.5, weight: .black, design: .monospaced))
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Color(red: 0.98, green: 0.76, blue: 0.18).opacity(0.22))
-                    .foregroundStyle(Color(red: 0.98, green: 0.76, blue: 0.18))
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-
+    // MARK: - Clean Apple Ask Footer
+    private var appleAskFooter: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.16))
                 TextField(
                     targetLang == .ru
-                        ? "Спроси по собранным источникам (напр. «какой репозиторий быстрее и почему?»)"
-                        : "Ask a follow-up question about captured sources...",
+                        ? "Задать вопрос по найденному..."
+                        : "Ask a follow-up about captured sources...",
                     text: $askInput
                 )
                 .textFieldStyle(.plain)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(.system(size: 12.5))
                 .foregroundStyle(.white)
                 .onSubmit { submitAsk() }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5.5)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+            .background(Color.white.opacity(0.07))
+            .clipShape(Capsule())
 
             Button(action: submitAsk) {
                 Text(client.isAsking ? "..." : (targetLang == .ru ? "Спросить" : "Ask"))
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
-                    .background(Color(red: 0.13, green: 0.85, blue: 0.95).opacity(0.2))
-                    .foregroundStyle(Color(red: 0.13, green: 0.85, blue: 0.95))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(Color.white.opacity(0.14))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(askInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || client.isAsking)
 
             Text(client.statusMessage)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.48))
                 .lineLimit(1)
                 .frame(maxWidth: 210, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Color.black.opacity(0.35))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.22))
     }
 
-    private var compactTicker: some View {
+    private var compactStatusBar: some View {
         HStack(spacing: 8) {
             Text(client.logs.last ?? client.statusMessage)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(Color(red: 0.98, green: 0.76, blue: 0.18))
+                .font(.system(size: 11.5))
+                .foregroundStyle(.white.opacity(0.65))
                 .lineLimit(1)
             Spacer()
             if !client.results.isEmpty {
-                Button("SPLIT (\(client.results.count))") {
-                    viewMode = .split
+                Button(targetLang == .ru ? "Открыть (\(client.results.count))" : "Open (\(client.results.count))") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        viewMode = .split
+                    }
                 }
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.system(size: 11.5, weight: .semibold))
                 .buttonStyle(.plain)
-                .foregroundStyle(Color(red: 0.13, green: 0.85, blue: 0.95))
+                .foregroundStyle(Color(red: 1.0, green: 0.22, blue: 0.38))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.black.opacity(0.4))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.2))
+    }
+
+    private func performReset() {
+        query = ""
+        askInput = ""
+        activeFilter = nil
+        selectedResultId = nil
+        expandedOrigIds.removeAll()
+        client.resetAll(lang: targetLang)
     }
 
     private func launchSearch() {
@@ -664,9 +712,9 @@ struct SettingsSheetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Настройки провайдеров (BYOK / SearXNG 70+)")
+            Text("Настройки провайдеров (BYOK / SearXNG)")
                 .font(.headline)
-            Text("Все ключи опциональны — без них Arachnid работает в бесплатном Zero-Key режиме. Подними ./scripts/start_searxng.sh и вставь http://127.0.0.1:8080 для поиска по 70+ движкам.")
+            Text("Все ключи опциональны — без них Arachnid работает в бесплатном Zero-Key режиме. Подними ./scripts/start_searxng.sh и вставь http://127.0.0.1:8080 для 70+ поисковиков.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

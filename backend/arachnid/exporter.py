@@ -41,17 +41,18 @@ def _write_webloc(path: Path, url: str) -> None:
     path.write_text(plist, encoding="utf-8")
 
 
-async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int = 60) -> str | None:
+async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int = 80) -> str | None:
     """Download a single video as MP4 via yt-dlp with strict size and time caps."""
     yt_dlp_bin = Path(sys.executable).parent / "yt-dlp"
     cmd = [
         str(yt_dlp_bin) if yt_dlp_bin.exists() else "yt-dlp",
         "--no-playlist",
         "--no-warnings",
+        "--ignore-errors",
         "--max-filesize",
         f"{max_filesize_mb}M",
         "-f",
-        "best[ext=mp4][height<=720]/best[height<=720]/best",
+        "best[ext=mp4][height<=720]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
         "--merge-output-format",
         "mp4",
         "-o",
@@ -65,7 +66,7 @@ async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int =
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            await asyncio.wait_for(proc.communicate(), timeout=45.0)
+            await asyncio.wait_for(proc.communicate(), timeout=55.0)
         except asyncio.TimeoutError:
             proc.kill()
             return None
@@ -83,8 +84,8 @@ async def export_crawl_to_folder(
     expanded_queries: dict[str, str],
     summary: str,
     results: list[CrawlResult],
-    download_videos: bool = False,
-    max_video_downloads: int = 2,
+    download_videos: bool = True,
+    max_video_downloads: int = 3,
 ) -> dict[str, Any]:
     """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s."""
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")

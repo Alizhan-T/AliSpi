@@ -18,7 +18,7 @@ class CrawlRequest(BaseModel):
     deep_crawl: bool = True
     deep_research: bool = False  # 2-wave iterative follow-up crawl
     save_to_folder: bool = True
-    download_videos: bool = False
+    download_videos: bool = True
 
 
 class RawCandidate(BaseModel):

@@ -101,7 +101,7 @@ final class CrawlerClient: ObservableObject {
         languages: [String],
         deepResearch: Bool,
         saveToFolder: Bool = true,
-        downloadVideos: Bool = false,
+        downloadVideos: Bool = true,
         maxResults: Int = 15
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -172,6 +172,27 @@ final class CrawlerClient: ObservableObject {
     func cancelCrawl() {
         sendJSON(["action": "cancel"])
         isCrawling = false
+        spiderEngine?.recallToNest()
+    }
+
+    func resetAll(lang: TargetLang) {
+        sendJSON(["action": "cancel"])
+        isCrawling = false
+        isAsking = false
+        sessionId = ""
+        currentWave = 1
+        followupQuery = ""
+        expandedQueries.removeAll()
+        langHits.removeAll()
+        results.removeAll()
+        activeReading = nil
+        summary = ""
+        lastAskAnswer = nil
+        lastExportPath = ""
+        exportedVideosCount = 0
+        elapsedSeconds = 0
+        logs.removeAll()
+        statusMessage = providerLabel(lang: lang)
         spiderEngine?.recallToNest()
     }
 
