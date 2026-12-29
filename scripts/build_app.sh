@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos/AliSpi"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/AliSpi.app"
-DMG_PATH="$DIST_DIR/AliSpi-v0.2-macOS-arm64.dmg"
+DMG_PATH="$DIST_DIR/AliSpi-v0.2-macOS-$(uname -m).dmg"
 INSTALL_TO_APPS="${INSTALL_TO_APPS:-1}"
 
 echo "🕷️  Building standalone AliSpi.app (macOS)..."
@@ -60,6 +60,24 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/AliSpi"
 cp "$ICON_TMP/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
+# Bundle the backend with its own Python, so the app works on a Mac without Python, Homebrew or this repo
+echo "→ Bundling Python and backend..."
+RES_DIR="$APP_DIR/Contents/Resources"
+TOOLS_DIR="$DIST_DIR/.tools"
+if [ ! -x "$TOOLS_DIR/bin/uv" ]; then
+  python3 -m venv "$TOOLS_DIR"
+  "$TOOLS_DIR/bin/pip" install -q "uv==0.14.0"
+fi
+UV="$TOOLS_DIR/bin/uv"
+PY_STORE="$DIST_DIR/.python"
+"$UV" python install --install-dir "$PY_STORE" --no-bin 3.12
+PY_SRC="$(find "$PY_STORE" -maxdepth 1 -type d -name 'cpython-3.12.*' | sort | tail -1)"
+cp -R "$PY_SRC" "$RES_DIR/python"
+"$UV" pip install --quiet --python "$RES_DIR/python/bin/python3" --break-system-packages -r "$ROOT_DIR/backend/requirements.txt"
+mkdir -p "$RES_DIR/backend"
+cp -R "$ROOT_DIR/backend/alispi" "$ROOT_DIR/backend/run_server.py" "$RES_DIR/backend/"
+find "$RES_DIR" -name __pycache__ -type d -prune -exec rm -rf {} +
+
 cat > "$APP_DIR/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -92,7 +110,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
 EOF
 
 # Ad-hoc code sign for smooth local macOS execution
-codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$APP_DIR"
 
 # Clean temp icon files
 rm -rf "$ICON_TMP"

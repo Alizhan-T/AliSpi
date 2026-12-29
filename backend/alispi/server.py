@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import __version__
-from .config import ConfigUpdateRequest, config
+from .config import ConfigUpdateRequest, RuntimeConfig, config
 from .engine import CrawlEngine
 from .models import AskRequest, AskResponse, CrawlRequest, CrawlResponse
 from .safety import check_query_safety
+from .settings_store import PLAIN_FIELDS, load_settings, save_settings
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # In the background: macOS may show a keychain prompt, and /health must answer meanwhile
+    loading = asyncio.create_task(asyncio.to_thread(load_settings, config))
+    yield
+    loading.cancel()
+
 
 app = FastAPI(
+    lifespan=_lifespan,
     title="AliSpi Multilingual Crawler API",
     version=__version__,
     description="Open-source 10-language web, GitHub, video, forum & paper crawler with Deep Research and Ask Results.",
@@ -64,9 +77,13 @@ async def get_config() -> dict:
 
 @app.post("/config")
 async def update_config(payload: ConfigUpdateRequest) -> dict:
-    for field_name, val in payload.model_dump(exclude_none=True).items():
-        setattr(config, field_name, val.strip() if isinstance(val, str) else val)
-    return config.public_status()
+    changes = {name: value.strip() for name, value in payload.model_dump(exclude_none=True).items()}
+    defaults = RuntimeConfig.model_fields
+    for name, value in changes.items():
+        # Clearing an address or model name brings its default back; clearing a key removes it
+        setattr(config, name, value or (defaults[name].get_default(call_default_factory=True) if name in PLAIN_FIELDS else ""))
+    saved = await asyncio.to_thread(save_settings, changes)
+    return {**config.public_status(), "settings_saved": saved}
 
 
 @app.post("/api/crawl", response_model=CrawlResponse)

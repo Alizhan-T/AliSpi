@@ -28,11 +28,17 @@ final class BackendLauncher {
         var env = ProcessInfo.processInfo.environment
         env["ALISPI_PORT"] = String(port)
         env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"  // never write into the signed app bundle
+        if let repoRoot = Bundle.main.object(forInfoDictionaryKey: "AliSpiRepoRoot") as? String {
+            let envFile = (repoRoot as NSString).appendingPathComponent(".env")
+            if FileManager.default.fileExists(atPath: envFile) { env["ALISPI_ENV_FILE"] = envFile }
+        }
         proc.environment = env
 
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
+        // A log file instead of a pipe: an unread pipe fills up and eventually freezes the backend
+        let output = openLog() ?? FileHandle.nullDevice
+        proc.standardOutput = output
+        proc.standardError = output
 
         do {
             try proc.run()
@@ -41,9 +47,9 @@ final class BackendLauncher {
             return
         }
 
-        // Wait up to 8 seconds for FastAPI /health to respond
-        for _ in 0..<32 {
-            if await isHealthy() {
+        // The first launch is slow while macOS checks the bundled files, so allow up to 40 seconds
+        for _ in 0..<160 {
+            if await isHealthy() || !proc.isRunning {
                 return
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -55,6 +61,15 @@ final class BackendLauncher {
             proc.terminate()
         }
         process = nil
+    }
+
+    private func openLog() -> FileHandle? {
+        let fm = FileManager.default
+        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/AliSpi")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("backend.log")
+        fm.createFile(atPath: file.path, contents: nil)
+        return try? FileHandle(forWritingTo: file)
     }
 
     private func isHealthy() async -> Bool {
@@ -93,12 +108,17 @@ final class BackendLauncher {
 
         // 4. Common local checkout fallback
         let home = fm.homeDirectoryForCurrentUser.path
-        candidateRoots.append("\(home)/.gemini/antigravity/scratch/crawler/backend")
         candidateRoots.append("\(home)/crawler/backend")
 
         for dir in candidateRoots {
             let serverFile = (dir as NSString).appendingPathComponent("run_server.py")
             guard fm.fileExists(atPath: serverFile) else { continue }
+
+            // The standalone app ships its own Python next to the backend
+            let bundledPy = ((dir as NSString).deletingLastPathComponent as NSString).appendingPathComponent("python/bin/python3")
+            if fm.isExecutableFile(atPath: bundledPy) {
+                return (bundledPy, dir)
+            }
 
             let venvPy = (dir as NSString).appendingPathComponent(".venv/bin/python")
             if fm.isExecutableFile(atPath: venvPy) {

@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements-dev.txt
+      - run: python -m pytest -q
+        working-directory: backend
+
+  macos-app:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app and DMG
+        run: INSTALL_TO_APPS=0 ./scripts/build_app.sh
+      - name: Verify signature
+        run: codesign --verify --strict dist/AliSpi.app
+      - name: App works without the repo and system Python
+        run: |
+          mv dist/AliSpi.app "$RUNNER_TEMP/AliSpi.app"
+          mv backend backend-hidden
+          ENV=(env -i HOME="$HOME" PATH=/usr/bin:/bin)
+          PY="$RUNNER_TEMP/AliSpi.app/Contents/Resources/python/bin/python3"
+          "${ENV[@]}" "$PY" -c "import imageio_ffmpeg, subprocess; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True)" | head -1
+          wait_up() { for _ in $(seq 60); do curl -sf http://127.0.0.1:8765/health && return 0; sleep 1; done; cat "$HOME/Library/Logs/AliSpi/backend.log"; return 1; }
+
+          "${ENV[@]}" "$RUNNER_TEMP/AliSpi.app/Contents/MacOS/AliSpi" & APP=$!
+          wait_up
+          pgrep -fl run_server.py | grep -q AliSpi.app
+          sleep 4; screencapture -x "$RUNNER_TEMP/screen.png" || true
+          curl -sf -X POST -H 'content-type: application/json' -d '{"github_token":"ci-dummy"}' http://127.0.0.1:8765/config | grep '"settings_saved":true'
+          kill "$APP" || true; pkill -f run_server.py || true; sleep 2
+
+          "${ENV[@]}" "$RUNNER_TEMP/AliSpi.app/Contents/MacOS/AliSpi" & APP=$!
+          wait_up; sleep 3
+          curl -sf http://127.0.0.1:8765/config | grep '"github_token_configured":true'
+          kill "$APP" || true; pkill -f run_server.py || true
+          codesign --verify --strict "$RUNNER_TEMP/AliSpi.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AliSpi-macOS
+          path: |
+            dist/*.dmg
+            ${{ runner.temp }}/screen.png

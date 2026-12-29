@@ -81,6 +81,48 @@ def _progress_fraction(line: str) -> float | None:
     return min(1.0, values[0] / total) if total else None
 
 
+def _tool_path() -> str:
+    """PATH plus Homebrew: apps launched from Finder/Dock do not inherit it."""
+    return os.pathsep.join([os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin"])
+
+
+def _find_ffmpeg() -> str | None:
+    """Installed ffmpeg first, then the copy that ships with imageio-ffmpeg."""
+    found = shutil.which("ffmpeg", path=_tool_path())
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def _find_node() -> str | None:
+    """YouTube hides most formats unless yt-dlp has a JavaScript runtime; Playwright already ships Node."""
+    try:
+        import playwright
+
+        node = Path(playwright.__file__).parent / "driver" / "node"
+        if node.exists():
+            return str(node)
+    except ImportError:
+        pass
+    return shutil.which("node", path=_tool_path())
+
+
+def _video_format(can_merge: bool) -> str:
+    """Up to 720p. H.264 + AAC first, because QuickTime cannot play VP9 inside MP4."""
+    ready = "best[ext=mp4][height<=720]/best[height<=720]/best"
+    if not can_merge:
+        return ready
+    return (
+        "bestvideo[height<=720][vcodec^=avc1]+bestaudio[ext=m4a]/"
+        f"bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/{ready}/bestvideo[height<=720]+bestaudio"
+    )
+
+
 async def _download_video_mp4(
     url: str,
     target_dir: Path,
@@ -93,9 +135,14 @@ async def _download_video_mp4(
     """
     if max_bytes <= 0:
         return "no_space"
-    yt_dlp_bin = Path(sys.executable).parent / "yt-dlp"
+    ffmpeg = _find_ffmpeg()
+    node = _find_node()
     cmd = [
-        str(yt_dlp_bin) if yt_dlp_bin.exists() else "yt-dlp",
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        *(["--ffmpeg-location", ffmpeg] if ffmpeg else []),
+        *(["--js-runtimes", f"node:{node}"] if node else []),
         "--no-playlist",
         "--no-warnings",
         "--newline",
@@ -111,7 +158,7 @@ async def _download_video_mp4(
         "--max-filesize",
         str(max_bytes),
         "-f",
-        "best[ext=mp4][height<=720]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+        _video_format(can_merge=ffmpeg is not None),
         "--merge-output-format",
         "mp4",
         "-o",
@@ -123,8 +170,7 @@ async def _download_video_mp4(
     errors: list[str] = []
     best = 0.0
     try:
-        # Apps launched from Finder/Dock do not inherit Homebrew's PATH, where ffmpeg usually lives
-        env = {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin"])}
+        env = {**os.environ, "PATH": _tool_path()}
         proc = await asyncio.create_subprocess_exec(
             *cmd,
             env=env,

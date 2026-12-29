@@ -101,6 +101,10 @@ final class CrawlerClient: ObservableObject {
             if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
                 backendStatus = try JSONDecoder().decode(BackendConfigStatus.self, from: data)
                 isConnected = true
+                let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+                if reply?["settings_saved"] as? Bool == false {
+                    pushLog("! Настройки действуют до перезапуска: Связка ключей их не сохранила")
+                }
             }
         } catch {
             pushLog("! Не удалось обновить конфиг: \(error.localizedDescription)")

@@ -866,7 +866,7 @@ struct SettingsSheetView: View {
 
     @State private var geminiKey: String = ""
     @State private var openaiKey: String = ""
-    @State private var openaiBase: String = "https://api.openai.com/v1"
+    @State private var openaiBase: String = ""
     @State private var ollamaModel: String = ""
     @State private var githubToken: String = ""
     @State private var searxngUrl: String = ""
@@ -882,18 +882,30 @@ struct SettingsSheetView: View {
             Form {
                 SecureField("Gemini API Key", text: $geminiKey)
                 SecureField("OpenAI / OpenRouter API Key", text: $openaiKey)
-                TextField("OpenAI Base URL", text: $openaiBase)
+                TextField("OpenAI Base URL (пусто — без изменений)", text: $openaiBase)
                 TextField("Ollama Model (напр. qwen2.5:7b)", text: $ollamaModel)
                 SecureField("GitHub Token (выше лимит)", text: $githubToken)
                 TextField("SearXNG URL (http://127.0.0.1:8080)", text: $searxngUrl)
             }
             .formStyle(.grouped)
 
+            Text("Ключи хранятся в Связке ключей macOS и остаются после перезапуска.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             HStack {
                 Text("Провайдер: \(client.backendStatus.llmProvider) · SearXNG: \(client.backendStatus.searxngConfigured ? "ON" : "OFF")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("Удалить ключи", role: .destructive) {
+                    Task {
+                        await client.updateBackendConfig([
+                            "gemini_api_key": "", "openai_api_key": "", "github_token": "", "tavily_api_key": ""
+                        ])
+                        dismiss()
+                    }
+                }
                 Button("Отмена") { dismiss() }
                 Button("Применить") {
                     var payload: [String: String] = [:]
@@ -912,6 +924,6 @@ struct SettingsSheetView: View {
             }
         }
         .padding(18)
-        .frame(width: 480)
+        .frame(width: 560)
     }
 }

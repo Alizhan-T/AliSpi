@@ -44,7 +44,7 @@ On by default in the macOS app (Options popover). AliSpi opens the browsers inst
 If a preferred browser is missing, its engine opens in another installed one. Safari and Firefox are not supported.
 
 - **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/AliSpi/` with the page text (up to 8,000 characters each).
-- **Videos of any length:** no size or time limit. Live broadcasts are skipped, and at least 2 GB of disk space is always kept free.
+- **Videos up to 720p, any length:** no size or time limit. Live broadcasts are skipped, and at least 2 GB of disk space is always kept free.
 - **Separate profile:** your own tabs, cookies and passwords are not touched.
 - **Visible progress:** the panel shows the current stage and percentage, then a "Done" card with what was saved, which engines returned nothing and why a video was not downloaded.
 - **CAPTCHAs are never bypassed:** AliSpi waits up to 90 seconds for you to complete the check in the window (a yellow banner shows the countdown), then skips that engine.
@@ -93,6 +93,8 @@ chmod +x run.sh
 
 Builds a release macOS app bundle with custom icon (`dist/AliSpi.app`), creates `dist/AliSpi-v0.2-macOS-arm64.dmg`, and installs directly to `/Applications/AliSpi.app` — open it from Spotlight or Dock and it automatically manages its own local Python backend.
 
+The app carries its own Python, `ffmpeg` and backend, so it also runs on a Mac without Homebrew or this repo (Apple Silicon, macOS 14+). It is not notarized by Apple: on first launch macOS will block it until you allow it in **System Settings → Privacy & Security → Open Anyway**. The backend log is in `~/Library/Logs/AliSpi/backend.log`.
+
 ### Optional: Unlock 70+ Global Search Engines with Local SearXNG
 
 ```bash
@@ -104,7 +106,8 @@ Builds a release macOS app bundle with custom icon (`dist/AliSpi.app`), creates 
 
 ```bash
 cd backend
-.venv/bin/pytest -v
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -v
 ```
 
 ---
@@ -132,7 +135,8 @@ Supported optional providers:
 AliSpi is built for **constructive learning, engineering, and research**:
 - **Strict SafeSearch** is enforced on web search connectors (`kp=1` on DuckDuckGo, `safesearch=2` on SearXNG, `include_over_18=off` on Reddit).
 - **Pre-crawl query guardrails & domain filtering** (`backend/alispi/safety.py`) block harmful, illegal, darknet (`.onion`/`.i2p`), and adult/NSFW queries and domains before crawling.
-- Everything runs locally on `127.0.0.1` — your queries, screen, and optional BYOK API keys stay on your machine.
+- The backend runs locally on `127.0.0.1` and there is no AliSpi server. Your queries do go to the search engines, sites and translation service that AliSpi uses, and to your LLM provider if you add a key.
+- API keys entered in Settings are stored in the macOS Keychain.
 
 ### Disclaimer
 

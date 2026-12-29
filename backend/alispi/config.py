@@ -9,9 +9,9 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-# Load .env from repo root if present
+# Load .env from repo root if present (the standalone app passes its location explicitly)
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-load_dotenv(_REPO_ROOT / ".env", override=False)
+load_dotenv(os.getenv("ALISPI_ENV_FILE") or _REPO_ROOT / ".env", override=False)
 
 ProviderKind = Literal["none", "gemini", "openai", "ollama"]
 SafeSearchMode = Literal["strict", "moderate", "off"]
