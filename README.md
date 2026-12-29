@@ -1,4 +1,4 @@
-# 🕷️ AliSpi v0.2 — Multilingual Deep Research Spider Crawler
+# 🕷️ AliSpi — Multilingual Deep Research Spider Crawler
 
 An open-source **10-language global research crawler** with a **native macOS glass panel & desktop spider overlay** (`SwiftUI` + `AppKit`), where a slender matte-black **8-legged IK spider** with crimson eyes (or a **Swarm ×3**) literally crawls out of your floating search portal across your desktop windows, grows a live **Knowledge Graph**, and highlights real extracted lines from **GitHub, Hugging Face, YouTube, Bilibili, Reddit, Stack Overflow, Hacker News, arXiv, OpenAlex, Qiita, Habr, Dev.to, Wikipedia, and 70+ SearXNG engines** — translating everything into **Russian or English**.
 
@@ -6,7 +6,13 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 
 ---
 
-## What's New in v0.2
+## Download
+
+Get the latest `.dmg` from [**Releases**](https://github.com/Alizhan-T/AliSpi/releases) (Apple Silicon, macOS 14+), drag AliSpi to Applications and open it. The app is not notarized by Apple, so on first launch allow it in **System Settings → Privacy & Security → Open Anyway**. What changed: [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Features
 
 - **Shadow Recluse Spider Overlay:** Slender matte-black 8-legged IK spider(s) with crimson eyes crawling click-through (`ignoresMouseEvents = true`) across your real macOS windows, speed control (`1x / 2x / 4x`), cursor following while idle, and **1 Spider / Swarm ×3**.
 - **Glass Panel Workspace (`Graph | List | Mini`):**
@@ -64,7 +70,7 @@ If a preferred browser is missing, its engine opens in another installed one. Sa
                                 │ WebSocket (ws://127.0.0.1:8765/ws/crawl)
                                 ▼
 ┌────────────────────────────────────────────────────────────────────┐
-│  Python Async Backend v0.2 (FastAPI + httpx + asyncio)             │
+│  Python Async Backend (FastAPI + httpx + asyncio)                  │
 │  1. Safety Guard + 6/10-Language Query Expansion                   │
 │  2. Wave 1 Discovery (GitHub, HF, YouTube, Bilibili, Reddit, SO,   │
 │     HN, OpenAlex, arXiv, DDG, Qiita, Habr, Dev.to, Wiki, SearXNG)  │
@@ -92,7 +98,7 @@ chmod +x run.sh
 ./scripts/build_app.sh
 ```
 
-Builds a release macOS app bundle with custom icon (`dist/AliSpi.app`), creates `dist/AliSpi-v0.2-macOS-arm64.dmg`, and installs directly to `/Applications/AliSpi.app` — open it from Spotlight or Dock and it automatically manages its own local Python backend.
+Builds a release macOS app bundle with custom icon (`dist/AliSpi.app`), creates `dist/AliSpi-v<version>-macOS-arm64.dmg`, and installs directly to `/Applications/AliSpi.app` — open it from Spotlight or Dock and it automatically manages its own local Python backend.
 
 The app carries its own Python, `ffmpeg` and backend, so it also runs on a Mac without Homebrew or this repo (Apple Silicon, macOS 14+). It is not notarized by Apple: on first launch macOS will block it until you allow it in **System Settings → Privacy & Security → Open Anyway**. The backend log is in `~/Library/Logs/AliSpi/backend.log`.
 

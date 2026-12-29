@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MACOS_DIR="$ROOT_DIR/macos/AliSpi"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/AliSpi.app"
-DMG_PATH="$DIST_DIR/AliSpi-v0.2-macOS-$(uname -m).dmg"
+VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT_DIR/backend/alispi/__init__.py")"
+DMG_PATH="$DIST_DIR/AliSpi-v$VERSION-macOS-$(uname -m).dmg"
 INSTALL_TO_APPS="${INSTALL_TO_APPS:-1}"
 
 echo "🕷️  Building standalone AliSpi.app (macOS)..."
@@ -90,9 +91,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <key>CFBundleIdentifier</key>
   <string>dev.alizhan.alispi</string>
   <key>CFBundleVersion</key>
-  <string>0.2.0</string>
+  <string>${VERSION}</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.0</string>
+  <string>${VERSION}</string>
   <key>CFBundleExecutable</key>
   <string>AliSpi</string>
   <key>CFBundleIconFile</key>

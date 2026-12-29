@@ -1,4 +1,4 @@
-"""Unit & integration tests for AliSpi v0.2 (multilingual, Deep Research, Ask Results & safety)."""
+"""Unit & integration tests for AliSpi (multilingual, Deep Research, Ask Results & safety)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def test_health_and_config_endpoints(monkeypatch) -> None:
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
-    assert resp.json()["version"] == "0.2.0"
+    assert resp.json()["version"] == "0.3.0"
 
     cfg_resp = client.get("/config")
     assert cfg_resp.status_code == 200

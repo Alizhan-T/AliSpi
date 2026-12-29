@@ -1,4 +1,4 @@
-"""Async multilingual crawl orchestrator v0.2: 5 source categories, 2-wave Deep Research, live highlights & Q&A."""
+"""Async multilingual crawl orchestrator: 5 source categories, 2-wave Deep Research, live highlights & Q&A."""
 
 from __future__ import annotations
 

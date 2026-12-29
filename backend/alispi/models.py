@@ -1,4 +1,4 @@
-"""Typed domain models for AliSpi v0.2 (multilingual, Deep Research, graph, Q&A)."""
+"""Typed domain models for AliSpi (multilingual, Deep Research, graph, Q&A)."""
 
 from __future__ import annotations
 

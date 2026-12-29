@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.3.0
+
+First public release under the name **AliSpi** (previously Arachnid).
+
+### New
+
+- **Browser Mode:** searches Google, Yandex, Bing, DuckDuckGo and YouTube in the real browsers installed on your Mac, in visible windows with a separate profile. CAPTCHAs are never bypassed: AliSpi shows a banner and waits for you.
+- **Videos up to 720p, any length,** saved as MP4 together with page texts and a summary.
+- **Visible progress** and a "Done" card that also says what did not work and why.
+- **The spider follows your cursor** while it waits for the next search.
+- **Standalone app:** Python, ffmpeg and the backend are inside. No Homebrew or Terminal needed.
+- **API keys are stored in the macOS Keychain** and survive a restart. Keys are optional.
+
+### Better search
+
+- Searches in the language of your query plus English by default; 6 or 10 languages are an option.
+- Off-topic results are dropped, and GitHub results are ranked by relevance instead of stars.
+- Developer and research sources join in only when the query calls for them.
+
+### Security
+
+- The local API accepts requests only from this Mac's own app, not from websites open in a browser.
+
+### Known limits
+
+- Apple Silicon and macOS 14 or newer only.
+- Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+- Search engines change their pages and may ask for a human check, so an engine can occasionally return nothing.
+- Download only videos you have the right to save.

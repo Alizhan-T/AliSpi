@@ -1,4 +1,4 @@
-"""FastAPI + WebSocket server v0.2 driving the macOS wireframe spider, Knowledge Graph & Ask Results."""
+"""FastAPI + WebSocket server driving the macOS spider overlay, Knowledge Graph & Ask Results."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ async def reject_foreign_origins(request: Request, call_next):
 async def root() -> str:
     return (
         "<html><body style='font-family:ui-monospace,monospace;background:#07090f;color:#e2e8f0;padding:32px'>"
-        "<h1>🕷️ AliSpi Crawler Backend v0.2</h1>"
+        f"<h1>🕷️ AliSpi Crawler Backend v{__version__}</h1>"
         "<p>Status: <b style='color:#10b981'>running</b> · WebSocket: <code>ws://127.0.0.1:8765/ws/crawl</code> · "
         "REST docs: <a href='/docs' style='color:#38bdf8'>/docs</a></p>"
         "</body></html>"
