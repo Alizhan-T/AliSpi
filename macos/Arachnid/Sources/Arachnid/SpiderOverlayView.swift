@@ -126,32 +126,19 @@ struct SpiderOverlayView: View {
         context.draw(Text(labelStr).font(.system(size: 9.5, weight: .medium, design: .rounded)).foregroundColor(.white.opacity(0.92)), at: CGPoint(x: center.x, y: center.y + r + 12), anchor: .center)
     }
 
-    /// Biomechanical obsidian-carbon predator arachnid with tapered armored razor legs, opening fangs, and 6 hunter eyes.
+    /// #5 Shadow Recluse — ultra-skinny matte-black organic predator with realistic drop shadows and 2 sharp crimson eyes.
     private func drawPredatorSpider(context: inout GraphicsContext, spider: SpiderEntity, portal: CGPoint, now: TimeInterval) {
         let s = spider.scale
-        let accent = spider.accentColor
+        let crimson = Color(red: 1.0, green: 0.17, blue: 0.33)
 
-        // Subtle silk dragline back to portal
-        let tail = spider.localToWorld(fwd: -22 * s, side: 0)
+        // Hairline organic silk dragline back to portal
+        let tail = spider.localToWorld(fwd: -20 * s, side: 0)
         var dragline = Path()
         dragline.move(to: portal)
         dragline.addQuadCurve(to: tail, control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 16))
-        context.stroke(dragline, with: .color(.white.opacity(0.18)), style: StrokeStyle(lineWidth: 0.9, dash: [3, 5]))
+        context.stroke(dragline, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 5]))
 
-        // Lethal extraction laser/arc when tearing data out of prey node
-        if spider.mode == .chewing,
-           let tid = spider.targetNodeId,
-           let target = engine.nodes.first(where: { $0.id == tid }) {
-            let fangMid = spider.localToWorld(fwd: 16 * s, side: 0)
-            var beam = Path()
-            beam.move(to: fangMid)
-            beam.addLine(to: target.pos)
-            context.stroke(beam, with: .color(accent.opacity(0.45)), lineWidth: 6.5)
-            context.stroke(beam, with: .color(Color(red: 1.0, green: 0.78, blue: 0.16)), lineWidth: 2.2)
-            context.stroke(beam, with: .color(.white), lineWidth: 0.9)
-        }
-
-        // 8 Tapered Armored Predator Legs (thick obsidian femur -> crimson knee joint -> needle-sharp blade claw)
+        // 8 Razor-thin tapered matte-black Shadow Recluse legs
         for leg in spider.legs {
             let hip = spider.localToWorld(fwd: leg.cfg.hipFwd * s, side: leg.cfg.hipSide * s)
             let foot = leg.pos
@@ -166,130 +153,89 @@ struct SpiderOverlayView: View {
             let alpha = acos(cosA)
 
             let bendDir: CGFloat = leg.cfg.idx < 2 ? -leg.cfg.side : leg.cfg.side
-            let kneeAng = baseAng + bendDir * alpha * 0.58
+            let kneeAng = baseAng + bendDir * alpha * 0.56
             let knee = CGPoint(
                 x: hip.x + cos(kneeAng) * (l1 * 0.94),
                 y: hip.y + sin(kneeAng) * (l1 * 0.94) - 7.5 * s - leg.lift * 0.75
             )
             let liftedFoot = CGPoint(x: foot.x, y: foot.y - leg.lift)
 
-            // Realistic grounded shadow over real macOS windows
+            // Crisp realistic grounded drop shadow over wallpaper & macOS windows
             var shadow = Path()
-            shadow.move(to: CGPoint(x: hip.x, y: hip.y + 7 * s))
-            shadow.addLine(to: CGPoint(x: knee.x, y: knee.y + 11 * s))
-            shadow.addLine(to: CGPoint(x: foot.x, y: foot.y + 2 * s))
-            context.stroke(shadow, with: .color(.black.opacity(0.42)), style: StrokeStyle(lineWidth: 3.4 * s, lineCap: .round, lineJoin: .round))
+            shadow.move(to: CGPoint(x: hip.x, y: hip.y + 6.5 * s))
+            shadow.addLine(to: CGPoint(x: knee.x, y: knee.y + 10.5 * s))
+            shadow.addLine(to: CGPoint(x: foot.x, y: foot.y + 2.0 * s))
+            context.stroke(shadow, with: .color(.black.opacity(0.36)), style: StrokeStyle(lineWidth: 2.3 * s, lineCap: .round, lineJoin: .round))
 
-            // Tapered armored FEMUR polygon (thick near hip/knee, razor sleek!)
-            let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 2.8 * s, endHalfWidth: 2.1 * s)
-            context.fill(femurPoly, with: .color(Color(red: 0.08, green: 0.09, blue: 0.12)))
-            context.stroke(femurPoly, with: .color(accent.opacity(0.75)), lineWidth: 0.9 * s)
+            // Slender tapered obsidian femur
+            let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 1.85 * s, endHalfWidth: 1.1 * s)
+            context.fill(femurPoly, with: .color(Color(red: 0.035, green: 0.038, blue: 0.05)))
+            context.stroke(femurPoly, with: .color(.white.opacity(0.16)), lineWidth: 0.45 * s)
 
-            // Inner glowing crimson hydraulic vein on femur
-            var vein = Path()
-            vein.move(to: hip)
-            vein.addLine(to: knee)
-            context.stroke(vein, with: .color(accent.opacity(0.5)), lineWidth: 1.0 * s)
-
-            // Tapered blade TIBIA/TARSUS claw (sharp needle tip!)
-            let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 2.0 * s, endHalfWidth: 0.35 * s)
-            context.fill(tibiaPoly, with: .color(Color(red: 0.11, green: 0.12, blue: 0.16)))
-            context.stroke(tibiaPoly, with: .color(Color.white.opacity(0.48)), lineWidth: 0.7 * s)
-
-            // Armored crimson patella knee spike
-            let kr = 2.4 * s
-            context.fill(Path(ellipseIn: CGRect(x: knee.x - kr, y: knee.y - kr, width: kr * 2, height: kr * 2)), with: .color(accent))
-            context.fill(Path(ellipseIn: CGRect(x: knee.x - kr * 0.45, y: knee.y - kr * 0.45, width: kr * 0.9, height: kr * 0.9)), with: .color(.white))
+            // Needle-thin tapered black tibia/tarsus claw
+            let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 1.05 * s, endHalfWidth: 0.18 * s)
+            context.fill(tibiaPoly, with: .color(Color(red: 0.045, green: 0.048, blue: 0.062)))
+            context.stroke(tibiaPoly, with: .color(.white.opacity(0.10)), lineWidth: 0.35 * s)
         }
 
-        // Armored Predator Body in local rotated space
+        // Ultra-skinny Shadow Recluse body in local rotated space
         context.drawLayer { layerCtx in
             layerCtx.translateBy(x: spider.pos.x, y: spider.pos.y)
             layerCtx.rotate(by: .radians(spider.angle))
 
-            let breath = sin(spider.bobPhase) * 0.7 * s
+            let breath = sin(spider.bobPhase) * 0.35 * s
             let flare = spider.fangFlare
 
-            // Ground body shadow
+            // Realistic grounded body shadow
             layerCtx.fill(
-                Path(ellipseIn: CGRect(x: -24 * s, y: -7 * s, width: 34 * s, height: 22 * s)),
-                with: .color(.black.opacity(0.48))
+                Path(ellipseIn: CGRect(x: -20 * s, y: -3.2 * s, width: 29 * s, height: 11.5 * s)),
+                with: .color(.black.opacity(0.38))
             )
 
-            // Serrated Predator Chelicerae / Fangs (flare open before lunging & snap when chewing!)
+            // Matte-black opening chelicerae / fangs
             for side in [-1.0, 1.0] as [CGFloat] {
                 var fang = Path()
-                let spread = (2.5 + flare * 7.5) * s
-                fang.move(to: CGPoint(x: 9 * s, y: side * 3.2 * s))
+                let spread = (1.8 + flare * 6.0) * s
+                fang.move(to: CGPoint(x: 7.5 * s, y: side * 2.2 * s))
                 fang.addQuadCurve(
-                    to: CGPoint(x: (19 + flare * 4) * s, y: side * (2.2 + flare * 2.5) * s),
-                    control: CGPoint(x: 15 * s, y: side * (4.2 + spread * 0.85))
+                    to: CGPoint(x: (15.5 + flare * 3.8) * s, y: side * (1.6 + flare * 1.9) * s),
+                    control: CGPoint(x: 12.5 * s, y: side * (3.1 + spread * 0.8))
                 )
                 fang.addQuadCurve(
-                    to: CGPoint(x: 10.5 * s, y: side * 1.4 * s),
-                    control: CGPoint(x: 14 * s, y: side * (2.2 + spread * 0.3))
+                    to: CGPoint(x: 8.8 * s, y: side * 1.0 * s),
+                    control: CGPoint(x: 11.8 * s, y: side * (1.6 + spread * 0.25))
                 )
                 fang.closeSubpath()
-                layerCtx.fill(fang, with: .color(Color(red: 0.14, green: 0.15, blue: 0.2)))
-                layerCtx.stroke(fang, with: .color(accent), lineWidth: 1.2 * s)
+                layerCtx.fill(fang, with: .color(Color(red: 0.04, green: 0.045, blue: 0.06)))
+                layerCtx.stroke(fang, with: .color(.white.opacity(0.22)), lineWidth: 0.65 * s)
             }
 
-            // Sculpted Black-Widow Armored Abdomen (faceted predator carapace)
-            var abd = Path()
-            abd.move(to: CGPoint(x: -3 * s, y: 0))
-            abd.addLine(to: CGPoint(x: (-8.5 - breath * 0.2) * s, y: (-9.2 - breath * 0.25) * s))
-            abd.addLine(to: CGPoint(x: (-17.5 - breath * 0.4) * s, y: (-6.5 - breath * 0.15) * s))
-            abd.addLine(to: CGPoint(x: (-23.5 - breath * 0.5) * s, y: 0))
-            abd.addLine(to: CGPoint(x: (-17.5 - breath * 0.4) * s, y: (6.5 + breath * 0.15) * s))
-            abd.addLine(to: CGPoint(x: (-8.5 - breath * 0.2) * s, y: (9.2 + breath * 0.25) * s))
-            abd.closeSubpath()
+            // Slim matte-black recluse abdomen
+            let abdRect = CGRect(
+                x: (-20.4 - breath * 0.3) * s,
+                y: (-4.4 - breath * 0.15) * s,
+                width: (17.6 + breath * 0.4) * s,
+                height: (8.8 + breath * 0.3) * s
+            )
+            layerCtx.fill(Path(ellipseIn: abdRect), with: .color(Color(red: 0.032, green: 0.035, blue: 0.048)))
+            layerCtx.stroke(Path(ellipseIn: abdRect), with: .color(.white.opacity(0.14)), lineWidth: 0.7 * s)
 
-            layerCtx.fill(abd, with: .color(Color(red: 0.05, green: 0.055, blue: 0.08)))
-            layerCtx.stroke(abd, with: .color(Color.white.opacity(0.28)), lineWidth: 1.1 * s)
+            // Narrow matte-black violin cephalothorax
+            let headRect = CGRect(x: -3.7 * s, y: -4.1 * s, width: 12.4 * s, height: 8.2 * s)
+            layerCtx.fill(Path(ellipseIn: headRect), with: .color(Color(red: 0.038, green: 0.042, blue: 0.056)))
+            layerCtx.stroke(Path(ellipseIn: headRect), with: .color(.white.opacity(0.16)), lineWidth: 0.7 * s)
 
-            // Pulsing Crimson Predator Hourglass Core on Abdomen
-            let corePulse = 0.65 + 0.35 * sin(now * 6.0)
-            var hourglass = Path()
-            hourglass.move(to: CGPoint(x: -8 * s, y: -3.8 * s))
-            hourglass.addLine(to: CGPoint(x: -13 * s, y: 0))
-            hourglass.addLine(to: CGPoint(x: -8 * s, y: 3.8 * s))
-            hourglass.addLine(to: CGPoint(x: -18 * s, y: 3.4 * s))
-            hourglass.addLine(to: CGPoint(x: -13.5 * s, y: 0))
-            hourglass.addLine(to: CGPoint(x: -18 * s, y: -3.4 * s))
-            hourglass.closeSubpath()
-            layerCtx.fill(hourglass, with: .color(accent.opacity(corePulse)))
-
-            // Armored Angular Cephalothorax (Hunter Head)
-            var head = Path()
-            head.move(to: CGPoint(x: 12 * s, y: 0))
-            head.addLine(to: CGPoint(x: 8.5 * s, y: -6.2 * s))
-            head.addLine(to: CGPoint(x: -2.5 * s, y: -7.2 * s))
-            head.addLine(to: CGPoint(x: -4.5 * s, y: 0))
-            head.addLine(to: CGPoint(x: -2.5 * s, y: 7.2 * s))
-            head.addLine(to: CGPoint(x: 8.5 * s, y: 6.2 * s))
-            head.closeSubpath()
-            layerCtx.fill(head, with: .color(Color(red: 0.07, green: 0.08, blue: 0.11)))
-            layerCtx.stroke(head, with: .color(accent.opacity(0.85)), lineWidth: 1.2 * s)
-
-            // 6 Glowing Predator Hunter Eyes (2 large crimson primary eyes + 4 side ambush eyes)
+            // ONLY 2 razor-sharp glowing crimson hunter eyes (pure Apple minimalism + terrifying realism)
             let eyeCol = spider.mode == .lunging || spider.mode == .chewing
-                ? Color(red: 1.0, green: 0.78, blue: 0.12)
-                : accent
-            let eyes: [(CGFloat, CGFloat, CGFloat)] = [
-                (9.6, -2.3, 1.85),
-                (9.6,  2.3, 1.85),
-                (7.8, -4.7, 1.15),
-                (7.8,  4.7, 1.15),
-                (5.4, -5.6, 0.90),
-                (5.4,  5.6, 0.90)
-            ]
-            for (ex, ey, er) in eyes {
-                let glow = CGRect(x: (ex - er * 2.2) * s, y: (ey - er * 2.2) * s, width: er * 4.4 * s, height: er * 4.4 * s)
-                layerCtx.fill(Path(ellipseIn: glow), with: .color(eyeCol.opacity(0.45)))
-                let dot = CGRect(x: (ex - er) * s, y: (ey - er) * s, width: er * 2 * s, height: er * 2 * s)
+                ? Color(red: 1.0, green: 0.42, blue: 0.12)
+                : crimson
+            for ey in [-1.65, 1.65] as [CGFloat] {
+                let er: CGFloat = 1.25 * s
+                let ex: CGFloat = 7.7 * s
+                let glow = CGRect(x: ex - er * 2.4, y: ey * s - er * 2.4, width: er * 4.8, height: er * 4.8)
+                layerCtx.fill(Path(ellipseIn: glow), with: .color(eyeCol.opacity(0.42)))
+                let dot = CGRect(x: ex - er, y: ey * s - er, width: er * 2, height: er * 2)
                 layerCtx.fill(Path(ellipseIn: dot), with: .color(eyeCol))
-                let glint = CGRect(x: (ex - er * 0.35) * s, y: (ey - er * 0.35) * s, width: er * 0.7 * s, height: er * 0.7 * s)
-                layerCtx.fill(Path(ellipseIn: glint), with: .color(.white))
             }
         }
     }

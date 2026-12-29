@@ -50,16 +50,16 @@ struct SpiderEntity {
     var fangFlare: CGFloat = 0
     var legs: [SpiderLeg] = []
 
-    // Aggressive, long-reaching predatory arachnid proportions (swept front hunting legs + muscular rear sprint legs)
+    // #5 Shadow Recluse: ultra-skinny, long-legged matte-black predator proportions
     static let legConfigs: [LegConfig] = [
-        LegConfig(side: -1, idx: 0, hipFwd:  8, hipSide: -6, restFwd:  42, restSide: -30, l1: 31, l2: 40, group: 0),
-        LegConfig(side:  1, idx: 0, hipFwd:  8, hipSide:  6, restFwd:  42, restSide:  30, l1: 31, l2: 40, group: 1),
-        LegConfig(side: -1, idx: 1, hipFwd:  3, hipSide: -7, restFwd:  16, restSide: -44, l1: 29, l2: 37, group: 1),
-        LegConfig(side:  1, idx: 1, hipFwd:  3, hipSide:  7, restFwd:  16, restSide:  44, l1: 29, l2: 37, group: 0),
-        LegConfig(side: -1, idx: 2, hipFwd: -3, hipSide: -7, restFwd: -14, restSide: -41, l1: 28, l2: 36, group: 0),
-        LegConfig(side:  1, idx: 2, hipFwd: -3, hipSide:  7, restFwd: -14, restSide:  41, l1: 28, l2: 36, group: 1),
-        LegConfig(side: -1, idx: 3, hipFwd: -8, hipSide: -6, restFwd: -38, restSide: -31, l1: 32, l2: 42, group: 1),
-        LegConfig(side:  1, idx: 3, hipFwd: -8, hipSide:  6, restFwd: -38, restSide:  31, l1: 32, l2: 42, group: 0),
+        LegConfig(side: -1, idx: 0, hipFwd:  6, hipSide: -3.0, restFwd:  46, restSide: -26, l1: 32, l2: 42, group: 0),
+        LegConfig(side:  1, idx: 0, hipFwd:  6, hipSide:  3.0, restFwd:  46, restSide:  26, l1: 32, l2: 42, group: 1),
+        LegConfig(side: -1, idx: 1, hipFwd:  2, hipSide: -3.5, restFwd:  16, restSide: -45, l1: 30, l2: 40, group: 1),
+        LegConfig(side:  1, idx: 1, hipFwd:  2, hipSide:  3.5, restFwd:  16, restSide:  45, l1: 30, l2: 40, group: 0),
+        LegConfig(side: -1, idx: 2, hipFwd: -2, hipSide: -3.5, restFwd: -16, restSide: -43, l1: 30, l2: 40, group: 0),
+        LegConfig(side:  1, idx: 2, hipFwd: -2, hipSide:  3.5, restFwd: -16, restSide:  43, l1: 30, l2: 40, group: 1),
+        LegConfig(side: -1, idx: 3, hipFwd: -6, hipSide: -3.0, restFwd: -44, restSide: -28, l1: 32, l2: 44, group: 1),
+        LegConfig(side:  1, idx: 3, hipFwd: -6, hipSide:  3.0, restFwd: -44, restSide:  28, l1: 32, l2: 44, group: 0),
     ]
 
     init(id: Int, start: CGPoint, scale: CGFloat, accentColor: Color) {
