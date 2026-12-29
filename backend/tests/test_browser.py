@@ -128,8 +128,9 @@ def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
     assert exporter._classify_failure("ERROR: This video is DRM protected") == "protected"
     assert exporter._classify_failure("ERROR: Private video. Sign in if you have access") == "login"
 
-    async def fake_download(url, target_dir, max_filesize_mb=80):
-        return "too_large" if url.endswith("big") else None
+    async def fake_download(url, target_dir, max_bytes, on_fraction):
+        await on_fraction(0.5)
+        return "no_space" if url.endswith("big") else None
 
     monkeypatch.setattr(exporter, "_download_video_mp4", fake_download)
     videos = [
@@ -139,12 +140,15 @@ def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
         )
         for name in ("ok", "big")
     ]
-    steps: list[tuple[int, int]] = []
+    steps: list[tuple[int, int, float]] = []
 
-    async def on_video(done: int, total: int) -> None:
-        steps.append((done, total))
+    async def on_video(done: int, total: int, part: float) -> None:
+        steps.append((done, total, part))
 
     info = asyncio.run(exporter.export_crawl_to_folder(tmp_path, "q", "ru", {}, "s", videos, on_video=on_video))
     assert info["videos_downloaded"] == 1
-    assert info["video_failures"] == [{"title": "big", "url": "https://x.kz/big", "reason": "слишком большое"}]
-    assert steps == [(0, 2), (1, 2), (2, 2)]
+    assert info["video_failures"] == [{"title": "big", "url": "https://x.kz/big", "reason": "не хватает места на диске"}]
+    assert steps[0] == (0, 2, 0.0) and steps[-1] == (2, 2, 1.0)
+    assert [s[2] for s in steps] == sorted(s[2] for s in steps)
+    assert exporter._progress_fraction("ALISPI_PROGRESS 50 NA 200.0") == 0.25
+    assert exporter._progress_fraction("ALISPI_PROGRESS 50 NA NA") is None

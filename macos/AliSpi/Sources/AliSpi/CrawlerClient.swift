@@ -140,7 +140,7 @@ final class CrawlerClient: ObservableObject {
         completion = nil
         progress = CrawlProgress(stage: "search", done: 0, total: 0, wave: 1, fraction: 0)
         browsersOpen = browserMode
-        statusMessage = targetLang == .ru ? "Паук пошёл по \(languages.count) языкам..." : "Spider hunting across \(languages.count) languages..."
+        statusMessage = targetLang == .ru ? "Паук вышел на охоту..." : "The spider is hunting..."
         pushLog("> PORTAL OPEN: \(trimmed)")
 
         spiderEngine?.startHunt(targetLang: targetLang)
@@ -304,7 +304,8 @@ final class CrawlerClient: ObservableObject {
                 done: dict["done"] as? Int ?? 0,
                 total: dict["total"] as? Int ?? 0,
                 wave: dict["wave"] as? Int ?? 1,
-                fraction: min(1, max(0, dict["fraction"] as? Double ?? 0))
+                fraction: min(1, max(0, dict["fraction"] as? Double ?? 0)),
+                stagePercent: dict["stage_percent"] as? Int
             )
 
         case "human_check":

@@ -84,8 +84,8 @@ struct LiveReaderView: View {
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.8))
                                 Text(targetLang == .ru
-                                     ? "Введи любой запрос сверху — паук-хищник пройдётся по 6–10 языкам, подсветит главное прямо здесь и сложит результаты + MP4 видео в папку на Рабочем столе."
-                                     : "Enter any query above — the predator spider will hunt across 6–10 languages, highlight key insights here, and save results + MP4 videos to your Desktop.")
+                                     ? "Введи любой запрос сверху — паук-хищник найдёт материалы, подсветит главное прямо здесь и сложит результаты + MP4 видео в папку на Рабочем столе."
+                                     : "Enter any query above — the predator spider will hunt for sources, highlight key insights here, and save results + MP4 videos to your Desktop.")
                                     .font(.system(size: 13))
                                     .foregroundStyle(.white.opacity(0.65))
                                     .fixedSize(horizontal: false, vertical: true)

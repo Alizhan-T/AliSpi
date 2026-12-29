@@ -127,7 +127,7 @@ async def _search_youtube_only(
     limit: int = 4,
     wave: int = 1,
 ) -> list[RawCandidate]:
-    query_order = [lang for lang in ("EN", "RU", "JA", "ZH", "DE", "KO", "ES", "FR") if lang in expanded_queries][:3]
+    query_order = list(expanded_queries)[:3]  # the query's own language comes first
     if not query_order:
         query_order = list(expanded_queries.keys())[:2]
 

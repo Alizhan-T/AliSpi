@@ -23,6 +23,13 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 
 ---
 
+## Staying on Topic
+
+- **Languages:** by default AliSpi searches in the language of your query plus English. Searching 6 or 10 languages is an option.
+- **Relevance:** results in other scripts and results that share too few words with the query are dropped, so a search may return fewer items than the limit.
+
+---
+
 ## Browser Mode ("Search in my browsers")
 
 On by default in the macOS app (Options popover). AliSpi opens the browsers installed on your Mac in visible windows and searches:
@@ -37,6 +44,7 @@ On by default in the macOS app (Options popover). AliSpi opens the browsers inst
 If a preferred browser is missing, its engine opens in another installed one. Safari and Firefox are not supported.
 
 - **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/AliSpi/` with the page text (up to 8,000 characters each).
+- **Videos of any length:** no size or time limit. Live broadcasts are skipped, and at least 2 GB of disk space is always kept free.
 - **Separate profile:** your own tabs, cookies and passwords are not touched.
 - **Visible progress:** the panel shows the current stage and percentage, then a "Done" card with what was saved, which engines returned nothing and why a video was not downloaded.
 - **CAPTCHAs are never bypassed:** AliSpi waits up to 90 seconds for you to complete the check in the window (a yellow banner shows the countdown), then skips that engine.

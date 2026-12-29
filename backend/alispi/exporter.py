@@ -6,7 +6,9 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
@@ -43,9 +45,15 @@ def _write_webloc(path: Path, url: str) -> None:
     path.write_text(plist, encoding="utf-8")
 
 
+STALL_SECONDS = 300
+KEEP_FREE_BYTES = 2 * 1024**3  # never fill the disk completely
+PROGRESS_PREFIX = "ALISPI_PROGRESS"
+STARTED_MARK = "ALISPI_STARTED"
+
 VIDEO_FAILURES = {
-    "too_large": ("слишком большое", "too large"),
-    "timeout": ("не успело скачаться", "timed out"),
+    "no_space": ("не хватает места на диске", "not enough disk space"),
+    "live": ("идёт прямой эфир", "live broadcast"),
+    "timeout": ("скачивание зависло", "download stalled"),
     "protected": ("защищено от скачивания", "DRM-protected"),
     "login": ("нужен вход на сайт", "login required"),
     "unsupported": ("сайт не поддерживается", "site not supported"),
@@ -64,17 +72,44 @@ def _classify_failure(stderr: str) -> str:
     return "error"
 
 
-async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int = 80) -> str | None:
-    """Download one video as MP4 via yt-dlp. Returns None on success, otherwise a VIDEO_FAILURES key."""
+def _progress_fraction(line: str) -> float | None:
+    """Parse a PROGRESS_PREFIX line: downloaded, exact total and estimated total bytes ("NA" when unknown)."""
+    values = [float(v) if v.replace(".", "", 1).isdigit() else 0.0 for v in line.split()[1:4]]
+    if len(values) < 3:
+        return None
+    total = values[1] or values[2]
+    return min(1.0, values[0] / total) if total else None
+
+
+async def _download_video_mp4(
+    url: str,
+    target_dir: Path,
+    max_bytes: int,
+    on_fraction: Callable[[float], Awaitable[None]] | None = None,
+) -> str | None:
+    """Download one video of any length via yt-dlp. Returns None on success, otherwise a VIDEO_FAILURES key.
+
+    There is no total time limit: the download stops only if yt-dlp stays silent for STALL_SECONDS.
+    """
+    if max_bytes <= 0:
+        return "no_space"
     yt_dlp_bin = Path(sys.executable).parent / "yt-dlp"
     cmd = [
         str(yt_dlp_bin) if yt_dlp_bin.exists() else "yt-dlp",
         "--no-playlist",
         "--no-warnings",
+        "--newline",
+        "--progress",
+        "--progress-template",
+        f"download:{PROGRESS_PREFIX} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s",
+        "--print",
+        f"after_filter:{STARTED_MARK} %(id)s",
         "--print",
         "after_move:filepath",
+        "--match-filters",
+        "!is_live",  # a running broadcast never ends
         "--max-filesize",
-        f"{max_filesize_mb}M",
+        str(max_bytes),
         "-f",
         "best[ext=mp4][height<=720]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
         "--merge-output-format",
@@ -83,6 +118,10 @@ async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int =
         str(target_dir / "%(title).60s [%(id)s].%(ext)s"),
         url,
     ]
+    saved = ""
+    started = False
+    errors: list[str] = []
+    best = 0.0
     try:
         # Apps launched from Finder/Dock do not inherit Homebrew's PATH, where ffmpeg usually lives
         env = {**os.environ, "PATH": os.pathsep.join([os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin"])}
@@ -90,20 +129,38 @@ async def _download_video_mp4(url: str, target_dir: Path, max_filesize_mb: int =
             *cmd,
             env=env,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
+        assert proc.stdout
+        last_report = 0.0
         try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
+            while raw := await asyncio.wait_for(proc.stdout.readline(), timeout=STALL_SECONDS):
+                line = raw.decode(errors="ignore").strip()
+                if line.startswith(PROGRESS_PREFIX):
+                    fraction = _progress_fraction(line)
+                    now = time.monotonic()
+                    if fraction is not None and fraction > best and now - last_report >= 1:
+                        best, last_report = fraction, now
+                        if on_fraction:
+                            await on_fraction(best)
+                elif line.startswith(STARTED_MARK):
+                    started = True
+                elif line.startswith("ERROR"):
+                    errors.append(line)
+                elif line:
+                    saved = line
+            await proc.wait()
         except asyncio.TimeoutError:
             return "timeout"
         finally:
-            if proc.returncode is None:  # timed out or the crawl was cancelled
+            if proc.returncode is None:  # stalled or the crawl was cancelled
                 proc.kill()
-        saved = [line for line in stdout.decode(errors="ignore").splitlines() if line.strip()]
-        if saved and Path(saved[-1]).exists():
+        if saved and Path(saved).exists():
             return None
-        # yt-dlp exits with 0 and saves nothing when a file is over --max-filesize
-        return "too_large" if proc.returncode == 0 else _classify_failure(stderr.decode(errors="ignore"))
+        if proc.returncode == 0:
+            # yt-dlp exits with 0 both when --match-filters rejects a video and when --max-filesize does
+            return "no_space" if started else "live"
+        return _classify_failure("\n".join(errors))
     except Exception:
         return "error"
 
@@ -117,7 +174,7 @@ async def export_crawl_to_folder(
     results: list[CrawlResult],
     download_videos: bool = True,
     max_video_downloads: int = 3,
-    on_video: Callable[[int, int], Awaitable[None]] | None = None,
+    on_video: Callable[[int, int, float], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
     """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s."""
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -200,22 +257,28 @@ async def export_crawl_to_folder(
     # 3. Optional real MP4 downloads via yt-dlp (bounded size + timeout)
     failures: list[dict[str, str]] = []
     total = len(videos_to_download)
+    fractions = [0.0] * total
     finished = 0
+    max_bytes = (shutil.disk_usage(videos_dir).free - KEEP_FREE_BYTES) // max(1, total)
 
-    async def _download(r: CrawlResult) -> None:
+    async def _report(index: int, fraction: float) -> None:
+        fractions[index] = fraction
+        if on_video:
+            await on_video(finished, total, sum(fractions) / total)
+
+    async def _download(index: int, r: CrawlResult) -> None:
         nonlocal finished
-        reason = await _download_video_mp4(r.url, videos_dir)
+        reason = await _download_video_mp4(r.url, videos_dir, max_bytes, lambda f: _report(index, f))
         if reason:
             label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
             failures.append({"title": r.translated_title, "url": r.url, "reason": label})
         finished += 1
-        if on_video:
-            await on_video(finished, total)
+        await _report(index, 1.0)
 
     if total:
         if on_video:
-            await on_video(0, total)
-        await asyncio.gather(*(_download(r) for r in videos_to_download))
+            await on_video(0, total, 0.0)
+        await asyncio.gather(*(_download(i, r) for i, r in enumerate(videos_to_download)))
         for leftover in videos_dir.glob("*.part"):
             leftover.unlink(missing_ok=True)
     downloaded_count = total - len(failures)

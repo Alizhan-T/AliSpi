@@ -14,11 +14,12 @@ import httpx
 from .config import RuntimeConfig
 from .exporter import export_crawl_to_folder
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
+from .relevance import detect_lang, is_relevant, resolve_languages, score
 from .safety import check_query_safety, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt
 from .sources.forums import search_forums
-from .sources.github import _detect_script_lang, enrich_github_readme, search_github
+from .sources.github import enrich_github_readme, search_github
 from .sources.papers import search_papers
 from .sources.video import enrich_youtube_transcript, search_youtube
 from .sources.web import search_web_multilingual
@@ -39,8 +40,13 @@ class ProgressReporter:
         self._span = 0.75 / waves
         self._best = 0.0
 
-    async def report(self, stage: str, done: int = 0, total: int = 0, wave: int = 1) -> None:
-        part = done / total if total else 0.0
+    async def report(
+        self, stage: str, done: int = 0, total: int = 0, wave: int = 1, part: float | None = None
+    ) -> None:
+        """`part` overrides done/total for stages with finer progress, such as video bytes."""
+        stage_percent = None if part is None else round(part * 100)
+        if part is None:
+            part = done / total if total else 0.0
         base = self._span * (wave - 1)
         fraction = {
             "search": base + self._span * 0.35 * part,
@@ -57,6 +63,7 @@ class ProgressReporter:
             "total": total,
             "wave": wave,
             "fraction": round(self._best, 3),
+            "stage_percent": stage_percent,
         })
 
 
@@ -98,6 +105,7 @@ class CrawlEngine:
         send = emit or _noop_emit
         started = time.perf_counter()
         session_id = uuid.uuid4().hex[:10]
+        req = req.model_copy(update={"languages": resolve_languages(req.query, req.languages)})
 
         verdict = check_query_safety(req.query, safe_search=self.cfg.safe_search)
         if not verdict.allowed:
@@ -190,9 +198,9 @@ class CrawlEngine:
                             else f'Wave 2 (Deep Research): digging deeper → "{followup_query}"'
                         ),
                     })
-                    w2_langs = [lang for lang in ("EN", "ZH", "JA", "RU", "DE") if lang in expanded][:4] or ["EN"]
+                    w2_langs = list(expanded)[:4] or ["EN"]
                     w2_expanded = await translator.expand_queries(followup_query, w2_langs)
-                    w2_limit = max(4, req.max_results - len(all_results) + 4)
+                    w2_limit = max(3, req.max_results - len(all_results))
                     wave2_candidates = await self._discover_wave(
                         client=client,
                         expanded=w2_expanded,
@@ -230,7 +238,7 @@ class CrawlEngine:
         async def _log(ru: str, en: str) -> None:
             await send({"event": "log", "message": ru if req.target_lang == "ru" else en})
 
-        queries = {_detect_script_lang(req.query): req.query}
+        queries = {detect_lang(req.query): req.query}
         await send({"event": "queries_expanded", "queries": queries})
         max_videos = req.max_videos if "video" in req.sources else 0
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
@@ -311,7 +319,7 @@ class CrawlEngine:
                     summary=summary,
                     results=all_results,
                     download_videos=req.download_videos,
-                    on_video=lambda done, total: progress.report("video", done, total),
+                    on_video=lambda done, total, part: progress.report("video", done, total, part=part),
                 )
                 video_failures = exp["video_failures"]
                 export_path = exp["export_path"]
@@ -405,7 +413,8 @@ class CrawlEngine:
     ) -> list[RawCandidate]:
         source_set = set(sources)
         active_count = max(1, len(source_set))
-        per_bucket = max(2, (limit + active_count - 1) // active_count)
+        # Ask for twice as many as needed: off-topic results are dropped below
+        per_bucket = 2 * max(2, (limit + active_count - 1) // active_count)
 
         tasks: list[Awaitable[list[RawCandidate]]] = []
         if "github" in source_set:
@@ -422,7 +431,13 @@ class CrawlEngine:
         batches = await asyncio.gather(*tasks, return_exceptions=True)
 
         extra_blocked = set(self.cfg.blocked_domains)
-        valid_batches = [b for b in batches if isinstance(b, list) and b]
+        allowed_langs = set(expanded)
+        valid_batches = []
+        for batch in batches:
+            if isinstance(batch, list):
+                relevant = [c for c in batch if is_relevant(c, expanded, allowed_langs)]
+                if relevant:
+                    valid_batches.append(sorted(relevant, key=lambda c: score(c, expanded), reverse=True))
         candidates: list[RawCandidate] = []
         idx = 0
         while len(candidates) < limit and valid_batches:

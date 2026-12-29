@@ -14,7 +14,7 @@ struct HUDView: View {
     @State private var deepResearch: Bool = false
     @AppStorage("browserMode") private var browserMode: Bool = true
     @AppStorage("browserPages") private var browserPages: Int = 6
-    @State private var allTenLanguages: Bool = false
+    @AppStorage("languageScope") private var languageScope: String = "auto"
     @State private var saveToFolder: Bool = true
     @State private var downloadVideos: Bool = true
     @State private var enabledSources: Set<SourceType> = Set(SourceType.allCases)
@@ -386,9 +386,20 @@ struct HUDView: View {
                 }
             }
 
-            Toggle(targetLang == .ru ? "Искать на 10 языках (вместо 6)" : "Search 10 languages (instead of 6)", isOn: $allTenLanguages)
-                .font(.system(size: 13))
-                .disabled(browserMode)
+            HStack {
+                Text(targetLang == .ru ? "Языки поиска" : "Search languages")
+                    .font(.system(size: 13))
+                Spacer()
+                Picker("", selection: $languageScope) {
+                    Text(targetLang == .ru ? "Мой" : "Mine").tag("auto")
+                    Text("6").tag("6")
+                    Text("10").tag("10")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+            }
+            .disabled(browserMode)
+            .help(targetLang == .ru ? "«Мой» — язык запроса и английский" : "Mine: the query's language plus English")
             Toggle(targetLang == .ru ? "Глубокий поиск (2 волны)" : "Deep Research (2 waves)", isOn: $deepResearch)
                 .font(.system(size: 13))
                 .disabled(browserMode)
@@ -826,7 +837,7 @@ struct HUDView: View {
             query: query,
             targetLang: targetLang,
             sources: enabledSources,
-            languages: allTenLanguages ? langs10 : langs6,
+            languages: languageScope == "10" ? langs10 : (languageScope == "6" ? langs6 : ["AUTO"]),
             deepResearch: deepResearch,
             saveToFolder: saveToFolder,
             downloadVideos: saveToFolder && downloadVideos,

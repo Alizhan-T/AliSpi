@@ -21,8 +21,8 @@ from bs4 import BeautifulSoup
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from ..relevance import coverage, detect_lang
 from ..safety import is_safe_candidate
-from .github import _detect_script_lang
 
 Log = Callable[[str, str], Awaitable[None]]  # (russian, english)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -56,7 +56,7 @@ class SearchEngine:
 
 
 ENGINES: tuple[SearchEngine, ...] = (
-    SearchEngine("Google", "https://www.google.com/search?q={q}", "&safe=active", "#search a:has(h3), #rso a:has(h3)", ("chrome",)),
+    SearchEngine("Google", "https://www.google.com/search?q={q}&hl={hl}", "&safe=active", "#search a:has(h3), #rso a:has(h3)", ("chrome",)),
     SearchEngine(
         "Yandex",
         "https://yandex.kz/search/?text={q}",
@@ -74,7 +74,7 @@ ENGINES: tuple[SearchEngine, ...] = (
     ),
 )
 YOUTUBE = SearchEngine(
-    "YouTube", "https://www.youtube.com/results?search_query={q}", "", "ytd-video-renderer a#video-title", ("chrome",)
+    "YouTube", "https://www.youtube.com/results?search_query={q}&hl={hl}", "", "ytd-video-renderer a#video-title", ("chrome",)
 )
 
 _VIDEO_PATTERNS = (
@@ -167,7 +167,7 @@ def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS) -> tuple[str, list[
 
 def _candidate(url: str, title: str, engine: str) -> RawCandidate:
     host = (urllib.parse.urlparse(url).hostname or "web").removeprefix("www.")
-    base: dict[str, Any] = {"lang": _detect_script_lang(title), "source": host, "title": title, "snippet": title}
+    base: dict[str, Any] = {"lang": detect_lang(title), "source": host, "title": title, "snippet": title}
     digest = hashlib.md5(url.encode()).hexdigest()[:8]
     video = normalize_video_url(url)
     if video:
@@ -287,24 +287,35 @@ class BrowserSession:
             await on_progress(0, len(engines))
         batches = await asyncio.gather(*(_tracked(engine) for engine in engines))
 
+        # Trust the engines' order, then lift results that several engines agree on or whose title fits the query
+        allowed = {detect_lang(query), "EN"}
+        merged: dict[str, tuple[float, RawCandidate]] = {}
+        for batch in batches:
+            for rank, cand in enumerate(batch):
+                if detect_lang(cand.title) not in allowed:
+                    continue
+                key = cand.url.rstrip("/")
+                points = 1 / (rank + 2)
+                if key in merged:
+                    merged[key] = (merged[key][0] + points, merged[key][1])
+                else:
+                    merged[key] = (points + 0.5 * coverage(query, cand.title), cand)
+        ranked = [cand for _, cand in sorted(merged.values(), key=lambda pair: pair[0], reverse=True)]
+
         out: list[RawCandidate] = []
         seen: set[str] = set()
         pages = videos = 0
-        for rank in range(max((len(b) for b in batches), default=0)):
-            for batch in batches:
-                if rank >= len(batch):
-                    continue
-                cand = batch[rank]
-                key = cand.url.rstrip("/")
-                is_video = cand.type == "video"
-                if key in seen or (videos >= max_videos if is_video else pages >= max_pages):
-                    continue
-                if not self._is_safe(cand):
-                    continue
-                seen.add(key)
-                out.append(cand)
-                videos += is_video
-                pages += not is_video
+        for cand in ranked:
+            key = cand.url.rstrip("/")
+            is_video = cand.type == "video"
+            if key in seen or (videos >= max_videos if is_video else pages >= max_pages):
+                continue
+            if not self._is_safe(cand):
+                continue
+            seen.add(key)
+            out.append(cand)
+            videos += is_video
+            pages += not is_video
         return out
 
     def _is_safe(self, cand: RawCandidate) -> bool:
@@ -318,7 +329,7 @@ class BrowserSession:
 
     async def _search(self, engine: SearchEngine, query: str) -> list[RawCandidate]:
         key = self._browser_for(engine)
-        url = engine.url.format(q=urllib.parse.quote_plus(query))
+        url = engine.url.format(q=urllib.parse.quote_plus(query), hl=detect_lang(query).lower())
         if self.cfg.safe_search != "off":
             url += engine.safe_param
         try:
@@ -403,7 +414,7 @@ class BrowserSession:
         if text:
             plain = re.sub(r"\s+", " ", text.replace("### ", "")).strip()
             cand.snippet = plain if len(plain) <= 580 else plain[:579].rsplit(" ", 1)[0] + "…"
-            cand.lang = _detect_script_lang(plain[:400])
+            cand.lang = detect_lang(plain[:400])
             cand.extra["page_text"] = text
         for url in videos:
             video = _candidate(url, cand.title, cand.source)

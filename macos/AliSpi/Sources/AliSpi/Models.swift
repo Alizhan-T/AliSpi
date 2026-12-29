@@ -113,6 +113,7 @@ struct CrawlProgress: Equatable {
     let total: Int
     let wave: Int
     let fraction: Double
+    var stagePercent: Int? = nil
 
     func label(lang: TargetLang) -> String {
         let ru = lang == .ru
@@ -123,7 +124,7 @@ struct CrawlProgress: Equatable {
         case "read": return (ru ? "Читаю найденное" : "Reading results") + waveNote + count
         case "summary": return ru ? "Пишу сводку" : "Writing summary"
         case "save": return ru ? "Сохраняю в папку" : "Saving to folder"
-        case "video": return (ru ? "Скачиваю видео" : "Downloading videos") + count
+        case "video": return (ru ? "Скачиваю видео" : "Downloading videos") + count + (stagePercent.map { " · \($0)%" } ?? "")
         default: return ru ? "Работаю" : "Working"
         }
     }

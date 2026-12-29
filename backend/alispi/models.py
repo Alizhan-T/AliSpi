@@ -12,7 +12,7 @@ TargetLang = Literal["ru", "en"]
 class CrawlRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=400)
     target_lang: TargetLang = "ru"
-    languages: list[str] = Field(default_factory=lambda: ["EN", "ZH", "JA", "DE", "KO", "RU"])
+    languages: list[str] = Field(default_factory=lambda: ["AUTO"])  # AUTO: language of the query + English
     sources: list[SourceKind] = Field(default_factory=lambda: ["github", "video", "forum", "paper", "article"])
     max_results: int = Field(default=15, ge=3, le=30)
     deep_crawl: bool = True

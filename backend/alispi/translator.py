@@ -143,11 +143,8 @@ class TranslatorSynthesizer:
                 if low not in _STOPWORDS and low not in orig_tokens and not low.startswith("http"):
                     counts[tok] += 1
 
-        top_terms = [term for term, _ in counts.most_common(3)]
-        base = " ".join(re.findall(r"[A-Za-zА-Яа-яёЁ0-9_+-]{2,}", original_query)[:3])
-        if top_terms:
-            return f"{base} {' '.join(top_terms)} benchmark architecture".strip()
-        return f"{base} architecture benchmark deep dive".strip()
+        top_terms = [term for term, _ in counts.most_common(2)]
+        return " ".join([original_query.strip(), *top_terms])
 
     async def synthesize_summary(
         self,

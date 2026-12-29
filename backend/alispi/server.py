@@ -129,7 +129,7 @@ async def crawl_ws(ws: WebSocket) -> None:
                 req = CrawlRequest(
                     query=str(payload.get("query", "")).strip(),
                     target_lang=payload.get("target_lang", config.default_target_lang),
-                    languages=payload.get("languages") or config.default_languages,
+                    languages=payload.get("languages") or ["AUTO"],
                     sources=payload.get("sources") or ["github", "video", "forum", "paper", "article"],
                     max_results=int(payload.get("max_results", 15)),
                     deep_crawl=bool(payload.get("deep_crawl", True)),

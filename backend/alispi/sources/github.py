@@ -5,23 +5,24 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import math
 import re
 import httpx
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from ..relevance import detect_lang, query_stems, score
 
 
-def _detect_script_lang(text: str) -> str:
-    if re.search(r"[\u3040-\u30ff]", text):
-        return "JA"
-    if re.search(r"[\uac00-\ud7af]", text):
-        return "KO"
-    if re.search(r"[\u4e00-\u9fff]", text):
-        return "ZH"
-    if re.search(r"[а-яА-ЯёЁ]", text):
-        return "RU"
-    return "EN"
+_GENERIC_WORDS = frozenset({"tutorial", "guide", "example", "examples", "course", "free", "open", "source", "simple", "complete"})
+
+
+def _simplified_queries(query: str) -> list[str]:
+    """GitHub requires every word to match, so prepare shorter fallbacks for long queries."""
+    words = query.split()
+    core = [w for w in words if w.lower() not in _GENERIC_WORDS and query_stems(w)] or words
+    variants = [query, " ".join(core), " ".join(core[:3])]
+    return list(dict.fromkeys(v for v in variants if v))
 
 
 async def search_github(
@@ -84,15 +85,21 @@ async def _search_github_repos(
         clean_q = re.sub(r"\b(видео|video|youtube|github|гитхаб|коды|код|и|или|and|or|\+)\b", " ", q_text, flags=re.I)
         clean_q = re.sub(r"\s+", " ", clean_q).strip() or q_text
         try:
-            resp = await client.get(
-                "https://api.github.com/search/repositories",
-                headers=headers,
-                params={"q": clean_q, "sort": "stars", "order": "desc", "per_page": max(limit, 5)},
-                timeout=cfg.http_timeout,
-            )
-            if resp.status_code != 200:
-                continue
-            for repo in resp.json().get("items", []):
+            items: list[dict] = []
+            for attempt in _simplified_queries(clean_q):
+                # No "sort": GitHub's default order is best match, sorting by stars buries the relevant ones
+                resp = await client.get(
+                    "https://api.github.com/search/repositories",
+                    headers=headers,
+                    params={"q": attempt, "per_page": 20},
+                    timeout=cfg.http_timeout,
+                )
+                if resp.status_code != 200:
+                    break
+                items = resp.json().get("items", [])
+                if items:
+                    break
+            for repo in items:
                 url = repo.get("html_url")
                 if not url or url in seen_urls:
                     continue
@@ -102,7 +109,7 @@ async def _search_github_repos(
                 stars = repo.get("stargazers_count", 0)
                 prog_lang = repo.get("language") or "Code"
                 topics = (repo.get("topics") or [])[:4]
-                detected = _detect_script_lang(f"{full_name} {desc}")
+                detected = detect_lang(f"{full_name} {desc}")
                 lang_tag = detected if detected != "EN" else q_lang
 
                 cid = "gh-" + hashlib.md5(url.encode()).hexdigest()[:8]
@@ -126,12 +133,15 @@ async def _search_github_repos(
                         },
                     )
                 )
-                if len(candidates) >= limit:
-                    return candidates
         except Exception:
             continue
 
-    return candidates
+    # Relevance first; popularity only separates equally relevant repositories
+    candidates.sort(
+        key=lambda c: score(c, expanded_queries) + 0.02 * math.log10(1 + c.extra["stars"]),
+        reverse=True,
+    )
+    return candidates[:limit]
 
 
 async def _search_huggingface(
