@@ -40,7 +40,7 @@ jobs:
           mv backend backend-hidden
           ENV=(env -i HOME="$HOME" PATH=/usr/bin:/bin)
           PY="$RUNNER_TEMP/AliSpi.app/Contents/Resources/python/bin/python3"
-          "${ENV[@]}" "$PY" -c "import imageio_ffmpeg, subprocess; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True)" | head -1
+          "${ENV[@]}" "$PY" -B -c "import imageio_ffmpeg, subprocess; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-version'], check=True)" | head -1
           wait_up() { for _ in $(seq 60); do curl -sf http://127.0.0.1:8765/health && return 0; sleep 1; done; cat "$HOME/Library/Logs/AliSpi/backend.log"; return 1; }
 
           "${ENV[@]}" "$RUNNER_TEMP/AliSpi.app/Contents/MacOS/AliSpi" & APP=$!
@@ -54,7 +54,7 @@ jobs:
           wait_up; sleep 3
           curl -sf http://127.0.0.1:8765/config | grep '"github_token_configured":true'
           kill "$APP" || true; pkill -f run_server.py || true
-          codesign --verify --strict "$RUNNER_TEMP/AliSpi.app"
+          codesign --verify --strict --verbose=4 "$RUNNER_TEMP/AliSpi.app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -460,7 +460,7 @@ async def _search_wikipedia(
                 "format": "json",
                 "utf8": 1,
             },
-            headers={"User-Agent": "AliSpi-Crawler/0.2 (https://github.com/Alizhan-T/crawler)"},
+            headers={"User-Agent": "AliSpi-Crawler/0.2 (https://github.com/Alizhan-T/AliSpi)"},
             timeout=5.0,
         )
         if resp.status_code != 200:

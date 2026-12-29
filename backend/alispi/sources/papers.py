@@ -78,7 +78,7 @@ async def _search_openalex(
         resp = await client.get(
             "https://api.openalex.org/works",
             params={"search": query, "per-page": limit + 2},
-            headers={"User-Agent": "AliSpiCrawler/0.2 (https://github.com/Alizhan-T/crawler)"},
+            headers={"User-Agent": "AliSpiCrawler/0.2 (https://github.com/Alizhan-T/AliSpi)"},
             timeout=6.0,
         )
         if resp.status_code != 200:

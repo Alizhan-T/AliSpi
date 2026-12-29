@@ -77,8 +77,8 @@ If a preferred browser is missing, its engine opens in another installed one. Sa
 ## Quick Start (macOS 14+)
 
 ```bash
-git clone https://github.com/Alizhan-T/crawler.git
-cd crawler
+git clone https://github.com/Alizhan-T/AliSpi.git
+cd AliSpi
 chmod +x run.sh
 ./run.sh
 ```

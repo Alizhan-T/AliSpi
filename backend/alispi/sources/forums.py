@@ -79,7 +79,7 @@ async def _search_reddit(
                 "limit": limit + 3,
                 "include_over_18": "on" if allow_nsfw else "off",
             },
-            headers={"User-Agent": "AliSpiResearchCrawler/0.2 (+https://github.com/Alizhan-T/crawler)"},
+            headers={"User-Agent": "AliSpiResearchCrawler/0.2 (+https://github.com/Alizhan-T/AliSpi)"},
             timeout=6.0,
         )
         if resp.status_code != 200:

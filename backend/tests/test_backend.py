@@ -248,7 +248,7 @@ def test_safety_url_and_api_enforcement(monkeypatch) -> None:
     assert not is_safe_candidate("http://hiddenservice1234.onion/market", "Market", "desc")
     assert not is_safe_candidate("https://www.pornhub.com/view_video", "Video", "desc")
     assert not is_safe_candidate("https://custom-bad.example/page", "Page", "desc", extra_blocked_domains={"custom-bad.example"})
-    assert is_safe_candidate("https://github.com/Alizhan-T/crawler", "crawler", "Multilingual crawler")
+    assert is_safe_candidate("https://github.com/Alizhan-T/AliSpi", "crawler", "Multilingual crawler")
 
     client = TestClient(app, base_url="http://127.0.0.1:8765")
     rest_resp = client.post("/api/crawl", json={"query": "pornhub videos", "target_lang": "ru"})
@@ -292,14 +292,14 @@ def test_folder_exporter_creates_organized_pack(tmp_path) -> None:
             original_lang="EN",
             target_lang="ru",
             source="github.com",
-            url="https://github.com/Alizhan-T/crawler",
-            original_title="Alizhan-T/crawler",
+            url="https://github.com/Alizhan-T/AliSpi",
+            original_title="Alizhan-T/AliSpi",
             original_snippet="Spider crawler",
-            translated_title="Alizhan-T/crawler",
+            translated_title="Alizhan-T/AliSpi",
             translated_snippet="Паук краулер",
             highlights=["Паук краулер"],
             meta="★ 10 · Swift",
-            extra={"code": "git clone https://github.com/Alizhan-T/crawler.git"},
+            extra={"code": "git clone https://github.com/Alizhan-T/AliSpi.git"},
         ),
         CrawlResult(
             id="vd-1",
