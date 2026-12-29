@@ -56,6 +56,14 @@ chmod +x run.sh
 
 `run.sh` automatically creates a Python `.venv`, installs backend dependencies, starts FastAPI on `127.0.0.1:8765`, compiles the SwiftUI macOS overlay, and launches **Arachnid**.
 
+### Build Standalone `Arachnid.app` & `.dmg` (No Terminal Needed)
+
+```bash
+./scripts/build_app.sh
+```
+
+Builds a release macOS app bundle with custom icon (`dist/Arachnid.app`), creates `dist/Arachnid-v0.2-macOS-arm64.dmg`, and installs directly to `/Applications/Arachnid.app` — open it from Spotlight or Dock and it automatically manages its own local Python backend.
+
 ### Optional: Unlock 70+ Global Search Engines with Local SearXNG
 
 ```bash

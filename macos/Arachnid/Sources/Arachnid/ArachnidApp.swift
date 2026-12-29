@@ -25,12 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     let spiderEngine = SpiderEngine()
     let crawlerClient = CrawlerClient()
+    let backendLauncher = BackendLauncher()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
 
         crawlerClient.spiderEngine = spiderEngine
-        crawlerClient.connect()
 
         setupOverlayWindow()
         setupHUDPanel()
@@ -39,10 +39,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncHUDFrameToSpiderEngine()
         hudPanel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+
+        Task {
+            await backendLauncher.ensureRunning()
+            crawlerClient.connect()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         crawlerClient.disconnect()
+        backendLauncher.stop()
     }
 
     private func setupOverlayWindow() {

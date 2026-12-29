@@ -12,5 +12,6 @@ venv/
 # Swift / macOS
 macos/Arachnid/.build/
 macos/Arachnid/.swiftpm/
+dist/
 *.xcodeproj/xcuserdata/
 .DS_Store
