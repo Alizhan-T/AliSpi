@@ -136,7 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainWindow.isReleasedWhenClosed = false  // the Dock icon opens it again
         mainWindow.minSize = Self.regularMinSize
         mainWindow.collectionBehavior = [.fullScreenPrimary]
-        mainWindow.delegate = self
 
         let hosting = NSHostingView(rootView: HUDView(
             client: crawlerClient,
@@ -157,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         mainWindow.center()
         mainWindow.setFrameUsingName(Self.frameName)
+        mainWindow.delegate = self  // last: centring must not overwrite the remembered frame
     }
 
     private func showMainWindow() {
