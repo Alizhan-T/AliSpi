@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var mainWindow: NSWindow!
     private var isCompact = false
     private var compactAfterFullScreen = false
+    private var frameBeforeFullScreen: CGRect?
     private var compactHeight: CGFloat = 0
     private var regularFrame: CGRect = .zero
     private static let regularMinSize = CGSize(width: 900, height: 580)
@@ -207,13 +208,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncWindowFrameToSpiderEngine()
     }
 
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        frameBeforeFullScreen = mainWindow.frame
+    }
+
     func windowDidExitFullScreen(_ notification: Notification) {
+        // AppKit may bring back the initial size instead of the last one
+        if let frame = frameBeforeFullScreen { mainWindow.setFrame(frame, display: true) }
+        frameBeforeFullScreen = nil
         if compactAfterFullScreen { setCompact(true) }
         syncWindowFrameToSpiderEngine()
     }
 
     private func rememberFrame() {
-        if !isCompact && !mainWindow.styleMask.contains(.fullScreen) { mainWindow.saveFrame(usingName: Self.frameName) }
+        if !isCompact && frameBeforeFullScreen == nil { mainWindow.saveFrame(usingName: Self.frameName) }
     }
 
     private func setupMenuBar() {
