@@ -121,6 +121,8 @@ async def crawl_ws(ws: WebSocket) -> None:
                     max_results=int(payload.get("max_results", 15)),
                     deep_crawl=bool(payload.get("deep_crawl", True)),
                     deep_research=bool(payload.get("deep_research", False)),
+                    save_to_folder=bool(payload.get("save_to_folder", True)),
+                    download_videos=bool(payload.get("download_videos", False)),
                 )
             except Exception as exc:
                 await ws.send_json({"event": "error", "message": f"Invalid request: {exc}"})

@@ -15,6 +15,8 @@ final class CrawlerClient: ObservableObject {
     @Published var summary: String = ""
     @Published var lastAskAnswer: AskAnswerPayload? = nil
     @Published var isAsking: Bool = false
+    @Published var lastExportPath: String = ""
+    @Published var exportedVideosCount: Int = 0
     @Published var elapsedSeconds: Double = 0
     @Published var logs: [String] = []
     @Published var backendStatus: BackendConfigStatus = BackendConfigStatus()
@@ -98,6 +100,8 @@ final class CrawlerClient: ObservableObject {
         sources: Set<SourceType>,
         languages: [String],
         deepResearch: Bool,
+        saveToFolder: Bool = true,
+        downloadVideos: Bool = false,
         maxResults: Int = 15
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -112,6 +116,8 @@ final class CrawlerClient: ObservableObject {
         followupQuery = ""
         lastAskAnswer = nil
         activeReading = nil
+        lastExportPath = ""
+        exportedVideosCount = 0
         elapsedSeconds = 0
         currentWave = 1
         logs.removeAll()
@@ -129,7 +135,9 @@ final class CrawlerClient: ObservableObject {
             "sources": sources.isEmpty ? SourceType.allCases.map(\.rawValue) : sources.map(\.rawValue),
             "max_results": deepResearch ? max(maxResults, 20) : maxResults,
             "deep_crawl": true,
-            "deep_research": deepResearch
+            "deep_research": deepResearch,
+            "save_to_folder": saveToFolder,
+            "download_videos": downloadVideos
         ]
 
         sendJSON(body)
@@ -294,6 +302,16 @@ final class CrawlerClient: ObservableObject {
                 focusReading(on: item)
                 pushLog("✓ [\(item.originalLang)→\(item.targetLang.rawValue.uppercased())] \(item.translatedTitle.prefix(42))")
             }
+
+        case "export_ready":
+            if let path = dict["export_path"] as? String {
+                lastExportPath = path
+            }
+            if let vc = dict["videos_downloaded"] as? Int {
+                exportedVideosCount = vc
+            }
+            let folderName = URL(fileURLWithPath: lastExportPath).lastPathComponent
+            pushLog("📂 SAVED → Desktop/Arachnid/\(folderName)" + (exportedVideosCount > 0 ? " (+\(exportedVideosCount) MP4)" : ""))
 
         case "summary_ready":
             if let s = dict["summary"] as? String { summary = s }

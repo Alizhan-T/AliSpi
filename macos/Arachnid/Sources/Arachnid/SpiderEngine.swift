@@ -65,7 +65,7 @@ struct SpiderEntity {
         self.pos = start
         self.scale = scale
         self.accentColor = accentColor
-        self.maxSpeed = scale >= 1.0 ? 500 : 560
+        self.maxSpeed = scale >= 1.0 ? 680 : 760
         self.bobPhase = CGFloat.random(in: 0...(2 * .pi))
         self.legs = Self.legConfigs.map { cfg in
             let p = Self.localToWorld(pos: start, angle: .pi / 2, fwd: cfg.restFwd * scale, side: cfg.restSide * scale)
@@ -233,18 +233,21 @@ final class SpiderEngine: ObservableObject {
     }
 
     func markNodeCrawling(id: String) {
+        // Keep node in .pending so the physical on-screen spider actually sprints to it!
         guard let idx = nodes.firstIndex(where: { $0.id == id }) else { return }
         if nodes[idx].state == .pending {
-            nodes[idx].state = .crawling
+            ripples.append(RippleWave(center: nodes[idx].pos, radius: 6, alpha: 0.7, color: colorFor(nodes[idx].type)))
         }
     }
 
     func markNodeCaptured(id: String) {
+        // Mark backend ready ONLY — never skip the spider physically visiting & chewing the node!
         guard let idx = nodes.firstIndex(where: { $0.id == id }) else { return }
         nodes[idx].backendDone = true
-        let chewedBySpider = spiders.contains(where: { $0.targetNodeId == id && $0.mode == .chewing })
-        if !chewedBySpider && nodes[idx].state != .captured {
-            finalizeNodeCapture(index: idx)
+        for i in spiders.indices where spiders[i].mode == .patrol || spiders[i].mode == .returning {
+            if nodes[idx].state == .pending {
+                spiders[i].mode = .hunting
+            }
         }
     }
 
@@ -319,11 +322,12 @@ final class SpiderEngine: ObservableObject {
             return
 
         case .emerging:
-            spiders[i].emergeProgress += dt * 2.6
+            spiders[i].emergeProgress += dt * 4.2
             let spread = CGFloat.pi / 2 + CGFloat(spiders[i].id - (swarmMode ? 1 : 0)) * 0.62
-            goal = CGPoint(x: portal.x + cos(spread) * 86, y: portal.y + sin(spread) * 86)
-            desiredSpeed = spiders[i].maxSpeed * 0.85
-            if spiders[i].emergeProgress >= 1.0 || hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y) < 18 {
+            goal = CGPoint(x: portal.x + cos(spread) * 72, y: portal.y + sin(spread) * 72)
+            desiredSpeed = spiders[i].maxSpeed * 0.95
+            // Immediately sprint out as soon as any node exists on screen!
+            if !nodes.isEmpty || spiders[i].emergeProgress >= 1.0 || hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y) < 18 {
                 spiders[i].mode = .hunting
             }
 
@@ -380,8 +384,8 @@ final class SpiderEngine: ObservableObject {
                     ))
                 }
 
-                let minChew: CGFloat = swarmMode ? 0.44 : 0.58
-                if spiders[i].chewTimer >= minChew && (nodes[idx].backendDone || spiders[i].chewTimer >= 1.25) {
+                let minChew: CGFloat = swarmMode ? 0.34 : 0.44
+                if spiders[i].chewTimer >= minChew && (nodes[idx].backendDone || spiders[i].chewTimer >= 1.05) {
                     finalizeNodeCapture(index: idx)
                     spiders[i].targetNodeId = nil
                     spiders[i].mode = .hunting

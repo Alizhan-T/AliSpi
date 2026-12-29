@@ -196,6 +196,7 @@ def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:
             "target_lang": "ru",
             "deep_crawl": False,
             "deep_research": True,
+            "save_to_folder": False,
             "max_results": 10,
         })
         events = []
@@ -278,4 +279,60 @@ def test_safesearch_off_keeps_hard_blocks_intact() -> None:
     assert check_query_safety("pornhub videos", safe_search="off").allowed
     assert not is_safe_candidate("https://www.pornhub.com/v", "v", "d", safe_search="strict")
     assert is_safe_candidate("https://www.pornhub.com/v", "v", "d", safe_search="off")
+
+
+def test_folder_exporter_creates_organized_pack(tmp_path) -> None:
+    import asyncio
+    from arachnid.exporter import export_crawl_to_folder
+
+    sample = [
+        CrawlResult(
+            id="gh-1",
+            type="github",
+            original_lang="EN",
+            target_lang="ru",
+            source="github.com",
+            url="https://github.com/Alizhan-T/crawler",
+            original_title="Alizhan-T/crawler",
+            original_snippet="Spider crawler",
+            translated_title="Alizhan-T/crawler",
+            translated_snippet="Паук краулер",
+            highlights=["Паук краулер"],
+            meta="★ 10 · Swift",
+            extra={"code": "git clone https://github.com/Alizhan-T/crawler.git"},
+        ),
+        CrawlResult(
+            id="vd-1",
+            type="video",
+            original_lang="JA",
+            target_lang="ru",
+            source="youtube.com",
+            url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            original_title="Demo Video",
+            original_snippet="Demo",
+            translated_title="Демо видео",
+            translated_snippet="Описание",
+            meta="03:32 · YouTube",
+            extra={"timestamps": ["00:10 — Введение"]},
+        ),
+    ]
+
+    info = asyncio.run(
+        export_crawl_to_folder(
+            base_dir=tmp_path,
+            query="Swift Metal demo",
+            target_lang="ru",
+            expanded_queries={"EN": "Swift Metal demo"},
+            summary="Test summary",
+            results=sample,
+            download_videos=False,
+        )
+    )
+    out = tmp_path / (info["export_path"].split("/")[-1])
+    assert (out / "SUMMARY.md").exists()
+    assert (out / "results.json").exists()
+    assert (out / "github" / "clone_all.sh").exists()
+    assert list((out / "videos").glob("*.webloc"))
+    assert list((out / "videos").glob("*.md"))
+
 

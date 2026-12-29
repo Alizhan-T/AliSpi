@@ -11,6 +11,8 @@ struct HUDView: View {
     @State private var viewMode: HUDViewMode = .split
     @State private var deepResearch: Bool = false
     @State private var allTenLanguages: Bool = false
+    @State private var saveToFolder: Bool = true
+    @State private var downloadVideos: Bool = false
     @State private var enabledSources: Set<SourceType> = Set(SourceType.allCases)
     @State private var activeFilter: SourceType? = nil
     @State private var selectedResultId: String? = nil
@@ -145,6 +147,40 @@ struct HUDView: View {
                 active: deepResearch,
                 color: Color(red: 0.98, green: 0.76, blue: 0.18)
             ) { deepResearch.toggle() }
+
+            // Auto-save to Desktop folder & optional MP4 download
+            togglePill(
+                label: saveToFolder ? "SAVE ON" : "SAVE OFF",
+                active: saveToFolder,
+                color: Color(red: 0.16, green: 0.86, blue: 0.56)
+            ) { saveToFolder.toggle() }
+
+            if saveToFolder {
+                togglePill(
+                    label: "+MP4",
+                    active: downloadVideos,
+                    color: Color(red: 1.0, green: 0.22, blue: 0.48)
+                ) { downloadVideos.toggle() }
+            }
+
+            if !client.lastExportPath.isEmpty {
+                Button {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: client.lastExportPath))
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "folder.fill")
+                        Text(targetLang == .ru ? "Папка" : "Folder")
+                    }
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(Color(red: 0.16, green: 0.86, blue: 0.56))
+                    .foregroundStyle(.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                }
+                .buttonStyle(.plain)
+                .help(client.lastExportPath)
+            }
 
             // 1 Spider vs Swarm x3
             togglePill(
@@ -595,7 +631,9 @@ struct HUDView: View {
             targetLang: targetLang,
             sources: enabledSources,
             languages: allTenLanguages ? langs10 : langs6,
-            deepResearch: deepResearch
+            deepResearch: deepResearch,
+            saveToFolder: saveToFolder,
+            downloadVideos: saveToFolder && downloadVideos
         )
     }
 

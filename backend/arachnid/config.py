@@ -53,6 +53,9 @@ class RuntimeConfig(BaseModel):
     default_languages: list[str] = Field(default_factory=lambda: ["EN", "ZH", "JA", "DE", "KO", "RU"])
     http_timeout: float = 8.0
     safe_search: SafeSearchMode = Field(default_factory=_parse_safe_search)
+    export_dir: str = Field(
+        default_factory=lambda: os.getenv("ARACHNID_EXPORT_DIR", str(Path.home() / "Desktop" / "Arachnid")).strip()
+    )
     blocked_domains: list[str] = Field(
         default_factory=lambda: [
             d.strip().lower()
@@ -90,6 +93,7 @@ class RuntimeConfig(BaseModel):
             "default_languages": self.default_languages,
             "safe_search": self.safe_search != "off",
             "safe_search_mode": self.safe_search,
+            "export_dir": self.export_dir,
         }
 
 

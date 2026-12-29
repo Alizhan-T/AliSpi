@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 
 from .config import RuntimeConfig
+from .exporter import export_crawl_to_folder
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .safety import check_query_safety, is_safe_candidate
 from .sources.fetcher import fetch_page_excerpt
@@ -177,6 +179,42 @@ class CrawlEngine:
             summary = await translator.synthesize_summary(
                 req.query, req.target_lang, all_results, waves=waves_completed
             )
+
+            # 5. Auto-export into organized local Desktop folder (+ optional MP4 downloads)
+            export_path = ""
+            videos_downloaded = 0
+            if req.save_to_folder and all_results:
+                await send({
+                    "event": "log",
+                    "message": (
+                        "Сохраняю найденные материалы в папку..."
+                        + (" (и скачиваю MP4...)" if req.download_videos else "")
+                        if req.target_lang == "ru"
+                        else "Saving research pack to folder..."
+                        + (" (downloading MP4...)" if req.download_videos else "")
+                    ),
+                })
+                try:
+                    exp = await export_crawl_to_folder(
+                        base_dir=Path(self.cfg.export_dir),
+                        query=req.query,
+                        target_lang=req.target_lang,
+                        expanded_queries=expanded,
+                        summary=summary,
+                        results=all_results,
+                        download_videos=req.download_videos,
+                    )
+                    export_path = exp["export_path"]
+                    videos_downloaded = exp["videos_downloaded"]
+                    await send({
+                        "event": "export_ready",
+                        "export_path": export_path,
+                        "files_saved": exp["files_saved"],
+                        "videos_downloaded": videos_downloaded,
+                    })
+                except Exception:
+                    pass
+
             elapsed = round(time.perf_counter() - started, 2)
 
             await send({
@@ -185,6 +223,8 @@ class CrawlEngine:
                 "summary": summary,
                 "followup_query": followup_query,
                 "waves_completed": waves_completed,
+                "export_path": export_path,
+                "videos_downloaded": videos_downloaded,
                 "llm_provider": self.cfg.active_llm_provider,
                 "elapsed_seconds": elapsed,
             })
@@ -194,6 +234,8 @@ class CrawlEngine:
                 "session_id": session_id,
                 "total": len(all_results),
                 "waves_completed": waves_completed,
+                "export_path": export_path,
+                "videos_downloaded": videos_downloaded,
                 "elapsed_seconds": elapsed,
             })
 
@@ -207,6 +249,8 @@ class CrawlEngine:
                 llm_provider=self.cfg.active_llm_provider,
                 elapsed_seconds=elapsed,
                 waves_completed=waves_completed,
+                export_path=export_path,
+                videos_downloaded=videos_downloaded,
                 results=all_results,
             )
 

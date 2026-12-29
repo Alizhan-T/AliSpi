@@ -17,6 +17,8 @@ class CrawlRequest(BaseModel):
     max_results: int = Field(default=15, ge=3, le=30)
     deep_crawl: bool = True
     deep_research: bool = False  # 2-wave iterative follow-up crawl
+    save_to_folder: bool = True
+    download_videos: bool = False
 
 
 class RawCandidate(BaseModel):
@@ -63,6 +65,8 @@ class CrawlResponse(BaseModel):
     llm_provider: str
     elapsed_seconds: float
     waves_completed: int = 1
+    export_path: str = ""
+    videos_downloaded: int = 0
     results: list[CrawlResult]
 
 
