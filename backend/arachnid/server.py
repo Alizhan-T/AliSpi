@@ -61,7 +61,7 @@ async def update_config(payload: ConfigUpdateRequest) -> dict:
 
 @app.post("/api/crawl", response_model=CrawlResponse)
 async def crawl_rest(req: CrawlRequest) -> CrawlResponse:
-    verdict = check_query_safety(req.query)
+    verdict = check_query_safety(req.query, safe_search=config.safe_search)
     if not verdict.allowed:
         raise HTTPException(status_code=400, detail=verdict.message(req.target_lang))
     engine = CrawlEngine(config)
@@ -70,7 +70,7 @@ async def crawl_rest(req: CrawlRequest) -> CrawlResponse:
 
 @app.post("/api/ask", response_model=AskResponse)
 async def ask_rest(req: AskRequest) -> AskResponse:
-    verdict = check_query_safety(req.question)
+    verdict = check_query_safety(req.question, safe_search=config.safe_search)
     if not verdict.allowed:
         raise HTTPException(status_code=400, detail=verdict.message(req.target_lang))
     engine = CrawlEngine(config)

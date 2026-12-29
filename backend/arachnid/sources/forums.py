@@ -33,7 +33,7 @@ async def search_forums(
         return []
 
     tasks = [
-        _search_reddit(client, en_q, limit=max(2, limit // 2), wave=wave),
+        _search_reddit(client, en_q, limit=max(2, limit // 2), wave=wave, safe_search=cfg.safe_search),
         _search_stackoverflow(client, en_q, limit=max(2, limit // 2), wave=wave),
         _search_hn_algolia(client, en_q, limit=max(2, limit // 2), wave=wave),
     ]
@@ -66,8 +66,10 @@ async def _search_reddit(
     query: str,
     limit: int = 2,
     wave: int = 1,
+    safe_search: str = "strict",
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
+    allow_nsfw = safe_search == "off"
     try:
         resp = await client.get(
             "https://www.reddit.com/search.json",
@@ -75,7 +77,7 @@ async def _search_reddit(
                 "q": query,
                 "sort": "relevance",
                 "limit": limit + 3,
-                "include_over_18": "off",
+                "include_over_18": "on" if allow_nsfw else "off",
             },
             headers={"User-Agent": "ArachnidResearchCrawler/0.2 (+https://github.com/Alizhan-T/crawler)"},
             timeout=6.0,
@@ -85,7 +87,7 @@ async def _search_reddit(
         children = resp.json().get("data", {}).get("children", [])
         for child in children:
             d = child.get("data", {})
-            if d.get("over_18"):
+            if d.get("over_18") and not allow_nsfw:
                 continue
             permalink = d.get("permalink")
             title = (d.get("title") or "").strip()

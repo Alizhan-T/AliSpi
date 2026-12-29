@@ -14,6 +14,14 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(_REPO_ROOT / ".env", override=False)
 
 ProviderKind = Literal["none", "gemini", "openai", "ollama"]
+SafeSearchMode = Literal["strict", "moderate", "off"]
+
+
+def _parse_safe_search() -> SafeSearchMode:
+    raw = os.getenv("SAFE_SEARCH", "strict").strip().lower()
+    if raw in ("strict", "moderate", "off"):
+        return raw  # type: ignore[return-value]
+    return "strict"
 
 
 class RuntimeConfig(BaseModel):
@@ -44,7 +52,7 @@ class RuntimeConfig(BaseModel):
     default_target_lang: Literal["ru", "en"] = "ru"
     default_languages: list[str] = Field(default_factory=lambda: ["EN", "ZH", "JA", "DE", "KO", "RU"])
     http_timeout: float = 8.0
-    safe_search: bool = True
+    safe_search: SafeSearchMode = Field(default_factory=_parse_safe_search)
     blocked_domains: list[str] = Field(
         default_factory=lambda: [
             d.strip().lower()
@@ -80,7 +88,8 @@ class RuntimeConfig(BaseModel):
             "tavily_configured": bool(self.tavily_api_key),
             "default_target_lang": self.default_target_lang,
             "default_languages": self.default_languages,
-            "safe_search": self.safe_search,
+            "safe_search": self.safe_search != "off",
+            "safe_search_mode": self.safe_search,
         }
 
 

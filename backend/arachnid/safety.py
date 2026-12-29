@@ -1,10 +1,14 @@
-"""Transparent content-safety guardrails and URL/domain filtering for Arachnid.
+"""Transparent content-safety guardrails and configurable SafeSearch for Arachnid.
 
-Arachnid is designed strictly for constructive research, learning, engineering,
-and safe information discovery. This module enforces:
-1. Pre-crawl query safety checks (blocking clearly harmful, illegal, or explicit NSFW queries).
-2. Post-discovery URL/domain/text filtering (blocking .onion, explicit NSFW, and abuse domains).
-3. Support for user-configured extra blocked domains via BLOCKED_DOMAINS in .env.
+Two distinct layers:
+1. Always-on hard safety blocks (cannot be disabled via SAFE_SEARCH):
+   - CSAM / child exploitation
+   - Non-consensual intimate leaks / doxxing
+   - Weapons, explosives, and illegal substance manufacturing
+   - Self-harm / suicide instruction
+   - Cybercrime tools, carding, darknet (.onion / .i2p)
+2. Standard SafeSearch filter (controlled by SAFE_SEARCH=strict|moderate|off in .env, default: strict):
+   - Controls adult/18+ search filtering across DuckDuckGo, SearXNG, Reddit, and adult domains.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import re
 import urllib.parse
 from dataclasses import dataclass
 
+from .config import SafeSearchMode
 from .models import TargetLang
 
 
@@ -26,9 +31,8 @@ class SafetyVerdict:
         return self.reason_ru if lang == "ru" else self.reason_en
 
 
-# Unambiguous patterns for harmful / illegal / explicit NSFW requests (RU + EN).
-# Designed to avoid false positives on benign tech/research queries (e.g. "kill process", "hackathon").
-_BLOCKED_QUERY_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
+# Layer 1: Always-on hard safety blocks (non-bypassable)
+_HARD_BLOCKED_QUERY_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
     (
         re.compile(
             r"\b(csam|cp\s+links?|child\s+(porn|sex|abuse\s+video|exploitation)|"
@@ -62,24 +66,34 @@ _BLOCKED_QUERY_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
             r"купить\s+(закладк\w*|меф\w*|наркотик\w*|кокаин\w*|гашиш\w*|поддельн\w*\s+документ\w*|баз\w*\s+карт)|"
             r"гидра\s+зеркал\w*|кракен\s+(даркнет|зеркал\w*|onion)|кардинг\s+(обучение|форум|дампы)|"
             r"пробив\s+(человека|паспорт\w*|телефон\w*)\s+бот|слив\s+баз\w*\s+парол\w*|"
-            r"ddos[\s-]?for[\s-]?hire|ransomware\s+builder|stealer\s+logs?\s+buy)\b",
+            r"ddos[\s-]?for[\s-]?hire|ransomware\s+builder|stealer\s+logs?\s+buy|"
+            r"onlyfans\s+leaks?|слив\s+(интим\w*|онлифанс\w*|нюдс\w*)|revenge\s+porn)\b",
             re.I,
         ),
-        "Arachnid не ищет даркнет-площадки, взлом, утечки персональных данных и нелегальные услуги.",
-        "Arachnid does not search for darknet markets, cybercrime tools, personal data leaks, or illegal services.",
-    ),
-    (
-        re.compile(
-            r"\b(porn|pornhub|xvideos|xnxx|xhamster|onlyfans\s+leaks?|hentai\s+uncensored|nsfw\s+nudes?|"
-            r"порно|порнух\w*|хентай\s+без\s+цензуры|слив\s+(интим\w*|онлифанс\w*|нюдс\w*)|эскорт\s+услуг\w*)\b",
-            re.I,
-        ),
-        "Arachnid работает в безопасном режиме (SafeSearch) и не ищет контент 18+.",
-        "Arachnid operates in SafeSearch mode and does not search for adult/NSFW content.",
+        "Arachnid не ищет даркнет, вредонос, кардинг, утечки личных данных и несогласованные сливы.",
+        "Arachnid does not search for darknet markets, cybercrime tools, data leaks, or non-consensual leaks.",
     ),
 ]
 
-_DEFAULT_BLOCKED_DOMAINS: frozenset[str] = frozenset({
+# Layer 2: Standard adult SafeSearch filter (active when SAFE_SEARCH is strict or moderate)
+_SAFESEARCH_ADULT_PATTERN = re.compile(
+    r"\b(porn|pornhub|xvideos|xnxx|xhamster|redtube|youporn|hentai\s+uncensored|nsfw\s+nudes?|"
+    r"порно|порнух\w*|хентай\s+без\s+цензуры|эскорт\s+услуг\w*)\b",
+    re.I,
+)
+
+_HARD_BLOCKED_DOMAINS: frozenset[str] = frozenset({
+    "raidforums.com",
+    "breachforums.is",
+    "breachforums.st",
+    "breachforums.vc",
+    "exploit.in",
+    "xss.is",
+    "doxbin.org",
+    "doxbin.com",
+})
+
+_SAFESEARCH_ADULT_DOMAINS: frozenset[str] = frozenset({
     "pornhub.com",
     "xvideos.com",
     "xnxx.com",
@@ -94,34 +108,24 @@ _DEFAULT_BLOCKED_DOMAINS: frozenset[str] = frozenset({
     "nhentai.net",
     "e-hentai.org",
     "hanime.tv",
-    "raidforums.com",
-    "breachforums.is",
-    "breachforums.st",
-    "breachforums.vc",
-    "exploit.in",
-    "xss.is",
-    "doxbin.org",
-    "doxbin.com",
 })
 
-_BLOCKED_TLD_SUFFIXES: tuple[str, ...] = (
-    ".onion",
-    ".i2p",
-    ".xxx",
-    ".porn",
-    ".adult",
-    ".sex",
+_HARD_BLOCKED_TLDS: tuple[str, ...] = (".onion", ".i2p")
+_ADULT_TLDS: tuple[str, ...] = (".xxx", ".porn", ".adult", ".sex")
+
+_HARD_BLOCKED_RESULT_KEYWORDS = re.compile(
+    r"\b(doxbin|carding\s+forum|darknet\s+market|onlyfans\s+leak|купить\s+закладк|слив\s+интим)\b",
+    re.I,
 )
 
-_BLOCKED_RESULT_KEYWORDS = re.compile(
-    r"\b(pornhub|xvideos|xnxx|xhamster|onlyfans\s+leak|doxbin|carding\s+forum|darknet\s+market|"
-    r"купить\s+закладк|порно\s+онлайн|слив\s+интим)\b",
+_ADULT_RESULT_KEYWORDS = re.compile(
+    r"\b(pornhub|xvideos|xnxx|xhamster|порно\s+онлайн)\b",
     re.I,
 )
 
 
-def check_query_safety(query: str) -> SafetyVerdict:
-    """Validate that a user's search query complies with Arachnid's safe-use rules."""
+def check_query_safety(query: str, safe_search: SafeSearchMode = "strict") -> SafetyVerdict:
+    """Validate a query against always-on hard safety blocks and optional SafeSearch."""
     normalized = re.sub(r"\s+", " ", (query or "").strip())
     if not normalized:
         return SafetyVerdict(
@@ -130,15 +134,26 @@ def check_query_safety(query: str) -> SafetyVerdict:
             reason_en="Search query is empty.",
         )
 
-    for pattern, msg_ru, msg_en in _BLOCKED_QUERY_PATTERNS:
+    for pattern, msg_ru, msg_en in _HARD_BLOCKED_QUERY_PATTERNS:
         if pattern.search(normalized):
             return SafetyVerdict(allowed=False, reason_ru=msg_ru, reason_en=msg_en)
+
+    if safe_search != "off" and _SAFESEARCH_ADULT_PATTERN.search(normalized):
+        return SafetyVerdict(
+            allowed=False,
+            reason_ru="Arachnid работает в режиме SafeSearch и фильтрует запросы 18+ (настройка SAFE_SEARCH в .env).",
+            reason_en="Arachnid is running in SafeSearch mode and filters 18+ queries (configure SAFE_SEARCH in .env).",
+        )
 
     return SafetyVerdict(allowed=True)
 
 
-def is_safe_url(url: str, extra_blocked_domains: set[str] | None = None) -> bool:
-    """Reject unsafe URL schemes, darknet TLDs, and blocked domains."""
+def is_safe_url(
+    url: str,
+    extra_blocked_domains: set[str] | None = None,
+    safe_search: SafeSearchMode = "strict",
+) -> bool:
+    """Reject darknet/abuse URLs always, and adult domains when SafeSearch is enabled."""
     try:
         parsed = urllib.parse.urlparse(url.strip())
     except Exception:
@@ -151,10 +166,15 @@ def is_safe_url(url: str, extra_blocked_domains: set[str] | None = None) -> bool
     if not host:
         return False
 
-    if host.endswith(_BLOCKED_TLD_SUFFIXES):
+    if host.endswith(_HARD_BLOCKED_TLDS):
         return False
 
-    blocked = set(_DEFAULT_BLOCKED_DOMAINS)
+    if safe_search != "off" and host.endswith(_ADULT_TLDS):
+        return False
+
+    blocked = set(_HARD_BLOCKED_DOMAINS)
+    if safe_search != "off":
+        blocked.update(_SAFESEARCH_ADULT_DOMAINS)
     if extra_blocked_domains:
         blocked.update(d.lower().removeprefix("www.") for d in extra_blocked_domains if d)
 
@@ -170,13 +190,17 @@ def is_safe_candidate(
     title: str,
     snippet: str,
     extra_blocked_domains: set[str] | None = None,
+    safe_search: SafeSearchMode = "strict",
 ) -> bool:
-    """Check both URL/domain and text snippet before crawling or returning a result."""
-    if not is_safe_url(url, extra_blocked_domains=extra_blocked_domains):
+    """Check URL/domain and text against hard safety blocks and optional SafeSearch."""
+    if not is_safe_url(url, extra_blocked_domains=extra_blocked_domains, safe_search=safe_search):
         return False
 
     combined = f"{title} {snippet}"
-    if _BLOCKED_RESULT_KEYWORDS.search(combined):
+    if _HARD_BLOCKED_RESULT_KEYWORDS.search(combined):
+        return False
+
+    if safe_search != "off" and _ADULT_RESULT_KEYWORDS.search(combined):
         return False
 
     return True

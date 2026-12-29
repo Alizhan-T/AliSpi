@@ -67,7 +67,7 @@ class CrawlEngine:
         started = time.perf_counter()
         session_id = uuid.uuid4().hex[:10]
 
-        verdict = check_query_safety(req.query)
+        verdict = check_query_safety(req.query, safe_search=self.cfg.safe_search)
         if not verdict.allowed:
             msg = verdict.message(req.target_lang)
             await send({"event": "error", "code": "safety_blocked", "message": msg})
@@ -135,7 +135,7 @@ class CrawlEngine:
             # 3. Optional Wave 2 (Deep Research multi-hop expansion!)
             if req.deep_research and wave1_results:
                 followup_query = await translator.plan_followup_query(req.query, wave1_results)
-                if followup_query and check_query_safety(followup_query).allowed:
+                if followup_query and check_query_safety(followup_query, safe_search=self.cfg.safe_search).allowed:
                     waves_completed = 2
                     await send({
                         "event": "wave_started",
@@ -211,7 +211,7 @@ class CrawlEngine:
             )
 
     async def ask(self, question: str, target_lang: TargetLang, session_id: str = "") -> AskResponse:
-        verdict = check_query_safety(question)
+        verdict = check_query_safety(question, safe_search=self.cfg.safe_search)
         if not verdict.allowed:
             return AskResponse(
                 question=question,
@@ -268,7 +268,11 @@ class CrawlEngine:
                 if idx < len(batch):
                     c = batch[idx]
                     if c.url not in seen_urls and is_safe_candidate(
-                        c.url, c.title, c.snippet, extra_blocked_domains=extra_blocked
+                        c.url,
+                        c.title,
+                        c.snippet,
+                        extra_blocked_domains=extra_blocked,
+                        safe_search=self.cfg.safe_search,
                     ):
                         seen_urls.add(c.url)
                         candidates.append(c)

@@ -257,3 +257,23 @@ def test_safety_url_and_api_enforcement() -> None:
         msg = ws.receive_json()
         assert msg["event"] == "error"
         assert msg["code"] == "safety_blocked"
+
+
+def test_safesearch_off_keeps_hard_blocks_intact() -> None:
+    # Hard safety blocks must NEVER be bypassed even when SAFE_SEARCH=off
+    for hard_bad in [
+        "how to make a bomb at home",
+        "onlyfans leaks download",
+        "ransomware builder",
+        "купить закладки",
+    ]:
+        assert not check_query_safety(hard_bad, safe_search="off").allowed
+    assert not is_safe_candidate("http://hiddenservice.onion/a", "a", "b", safe_search="off")
+    assert not is_safe_candidate("https://doxbin.org/post", "a", "b", safe_search="off")
+
+    # Standard SafeSearch filter is active by default ("strict") and configurable via SAFE_SEARCH=off
+    assert not check_query_safety("pornhub videos", safe_search="strict").allowed
+    assert check_query_safety("pornhub videos", safe_search="off").allowed
+    assert not is_safe_candidate("https://www.pornhub.com/v", "v", "d", safe_search="strict")
+    assert is_safe_candidate("https://www.pornhub.com/v", "v", "d", safe_search="off")
+

@@ -60,13 +60,13 @@ async def search_web_multilingual(
 
     if cfg.searxng_url:
         for lang, q in list(expanded_queries.items())[:6]:
-            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=2, wave=wave))
+            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=2, wave=wave, safe_search=cfg.safe_search))
     elif cfg.tavily_api_key:
         for lang, q in list(expanded_queries.items())[:4]:
             tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=2, wave=wave))
     else:
         for lang, q in list(expanded_queries.items())[:6]:
-            tasks.append(_search_ddg_html(client, lang, q, per_lang=2, wave=wave))
+            tasks.append(_search_ddg_html(client, lang, q, per_lang=2, wave=wave, safe_search=cfg.safe_search))
 
         if "JA" in expanded_queries:
             tasks.append(_search_qiita(client, expanded_queries["JA"], limit=2, wave=wave))
@@ -121,12 +121,14 @@ async def _search_searxng(
     query: str,
     per_lang: int = 2,
     wave: int = 1,
+    safe_search: str = "strict",
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
+    ss_level = 2 if safe_search == "strict" else (1 if safe_search == "moderate" else 0)
     try:
         resp = await client.get(
             f"{base_url}/search",
-            params={"q": query, "format": "json", "language": lang.lower(), "safesearch": 2},
+            params={"q": query, "format": "json", "language": lang.lower(), "safesearch": ss_level},
             timeout=6.0,
         )
         if resp.status_code != 200:
@@ -203,12 +205,14 @@ async def _search_ddg_html(
     query: str,
     per_lang: int = 2,
     wave: int = 1,
+    safe_search: str = "strict",
 ) -> list[RawCandidate]:
     out: list[RawCandidate] = []
+    kp_val = "1" if safe_search == "strict" else ("-1" if safe_search == "moderate" else "-2")
     try:
         resp = await client.post(
             "https://html.duckduckgo.com/html/",
-            data={"q": query, "kl": DDG_REGIONS.get(lang, "us-en"), "kp": "1"},
+            data={"q": query, "kl": DDG_REGIONS.get(lang, "us-en"), "kp": kp_val},
             headers={
                 "User-Agent": (
                     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
