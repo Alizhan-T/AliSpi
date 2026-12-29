@@ -26,6 +26,7 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 ## Staying on Topic
 
 - **Languages:** by default AliSpi searches in the language of your query plus English. Searching 6 or 10 languages is an option.
+- **Fitting sources:** GitHub, Stack Overflow, Hacker News, Habr and research papers join in only for technical or scientific queries. Everyday topics get websites, Wikipedia, Reddit and videos, with your own language first. If you pick the sources yourself, your choice is used as is.
 - **Relevance:** results in other scripts and results that share too few words with the query are dropped, so a search may return fewer items than the limit.
 
 ---

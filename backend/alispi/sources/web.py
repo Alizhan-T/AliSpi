@@ -71,17 +71,19 @@ async def search_web_multilingual(
 ) -> list[RawCandidate]:
     """Run real multilingual web search across ddgs metasearch, Google News RSS, blogs & Wikipedia."""
     tasks: list = []
+    # Enough per language to fill the limit even if other sources return nothing
+    per_lang = max(3, -(-limit // max(1, len(expanded_queries))))
 
     if cfg.searxng_url:
         for lang, q in list(expanded_queries.items())[:6]:
-            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=3, wave=wave, safe_search=cfg.safe_search))
+            tasks.append(_search_searxng(client, cfg.searxng_url, lang, q, per_lang=per_lang, wave=wave, safe_search=cfg.safe_search))
     elif cfg.tavily_api_key:
         for lang, q in list(expanded_queries.items())[:4]:
-            tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=3, wave=wave))
+            tasks.append(_search_tavily(client, cfg.tavily_api_key, lang, q, per_lang=per_lang, wave=wave))
     else:
         # Primary general web metasearch via ddgs across top languages
         for lang, q in list(expanded_queries.items())[:5]:
-            tasks.append(_search_ddgs_web(lang, q, per_lang=3, wave=wave, safe_search=cfg.safe_search))
+            tasks.append(_search_ddgs_web(lang, q, per_lang=per_lang, wave=wave, safe_search=cfg.safe_search))
 
         # Multilingual Google News RSS (reliable HTTP 200 across all 10 languages)
         for lang, q in list(expanded_queries.items())[:4]:

@@ -26,17 +26,17 @@ async def search_forums(
     expanded_queries: dict[str, str],
     limit: int = 4,
     wave: int = 1,
+    tech_communities: bool = True,
 ) -> list[RawCandidate]:
-    """Search Reddit, Stack Overflow, and Hacker News in parallel."""
+    """Search Reddit and, for technical queries, Stack Overflow and Hacker News in parallel."""
     en_q = expanded_queries.get("EN") or next(iter(expanded_queries.values()), "")
     if not en_q:
         return []
 
-    tasks = [
-        _search_reddit(client, en_q, limit=max(2, limit // 2), wave=wave, safe_search=cfg.safe_search),
-        _search_stackoverflow(client, en_q, limit=max(2, limit // 2), wave=wave),
-        _search_hn_algolia(client, en_q, limit=max(2, limit // 2), wave=wave),
-    ]
+    tasks = [_search_reddit(client, en_q, limit=max(2, limit // 2), wave=wave, safe_search=cfg.safe_search)]
+    if tech_communities:
+        tasks.append(_search_stackoverflow(client, en_q, limit=max(2, limit // 2), wave=wave))
+        tasks.append(_search_hn_algolia(client, en_q, limit=max(2, limit // 2), wave=wave))
     batches = await asyncio.gather(*tasks, return_exceptions=True)
 
     # Interleave across platforms

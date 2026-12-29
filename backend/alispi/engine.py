@@ -23,6 +23,7 @@ from .sources.github import enrich_github_readme, search_github
 from .sources.papers import search_papers
 from .sources.video import enrich_youtube_transcript, search_youtube
 from .sources.web import search_web_multilingual
+from .topics import ALL_SOURCES, classify, fitting_sources, is_tech_community
 from .translator import TranslatorSynthesizer, extract_highlights
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
@@ -411,7 +412,11 @@ class CrawlEngine:
         wave: int,
         seen_urls: set[str],
     ) -> list[RawCandidate]:
-        source_set = set(sources)
+        topic = classify(list(expanded.values()))
+        source_set = fitting_sources(sources, topic)
+        tech_communities = topic.technical or set(sources) != ALL_SOURCES
+        everyday_mix = topic.everyday and len(source_set) > 1
+        own_lang = next(iter(expanded), "EN")
         active_count = max(1, len(source_set))
         # Ask for twice as many as needed: off-topic results are dropped below
         per_bucket = 2 * max(2, (limit + active_count - 1) // active_count)
@@ -422,7 +427,9 @@ class CrawlEngine:
         if "video" in source_set:
             tasks.append(search_youtube(client, self.cfg, expanded, limit=per_bucket, wave=wave))
         if "forum" in source_set:
-            tasks.append(search_forums(client, self.cfg, expanded, limit=per_bucket, wave=wave))
+            tasks.append(search_forums(
+                client, self.cfg, expanded, limit=per_bucket, wave=wave, tech_communities=tech_communities
+            ))
         if "paper" in source_set:
             tasks.append(search_papers(client, self.cfg, expanded, limit=per_bucket, wave=wave))
         if "article" in source_set:
@@ -435,9 +442,18 @@ class CrawlEngine:
         valid_batches = []
         for batch in batches:
             if isinstance(batch, list):
-                relevant = [c for c in batch if is_relevant(c, expanded, allowed_langs)]
+                relevant = [
+                    c
+                    for c in batch
+                    if is_relevant(c, expanded, allowed_langs) and (tech_communities or not is_tech_community(c))
+                ]
+                # Everyday topics read best in the user's own language; technical ones are often better in English
+                bonus = 0.5 if topic.everyday else 0.0
+                relevant.sort(key=lambda c: score(c, expanded) + bonus * (detect_lang(c.title) == own_lang), reverse=True)
+                if everyday_mix and relevant and relevant[0].type == "video":
+                    relevant = relevant[: max(2, limit // 3)]
                 if relevant:
-                    valid_batches.append(sorted(relevant, key=lambda c: score(c, expanded), reverse=True))
+                    valid_batches.append(relevant)
         candidates: list[RawCandidate] = []
         idx = 0
         while len(candidates) < limit and valid_batches:
@@ -575,4 +591,6 @@ class CrawlEngine:
                     await progress.report("read", len(results), len(candidates), wave)
 
         await asyncio.gather(*(_process(c) for c in candidates))
-        return results
+        # Pages finish in random order; restore the ranking so the best videos are the ones downloaded
+        rank = {c.id: i for i, c in enumerate(candidates)}
+        return sorted(results, key=lambda r: rank.get(r.id, len(rank)))

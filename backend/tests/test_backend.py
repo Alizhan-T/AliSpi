@@ -133,7 +133,7 @@ def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:
             )
         ]
 
-    async def fake_forums(client, cfg, expanded, limit=4, wave=1):
+    async def fake_forums(client, cfg, expanded, limit=4, wave=1, tech_communities=True):
         return [
             RawCandidate(
                 id=f"rd-w{wave}",
@@ -203,6 +203,7 @@ def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:
         while True:
             msg = ws.receive_json()
             events.append(msg)
+            assert msg["event"] != "error", msg  # fail instead of waiting forever
             if msg["event"] == "crawl_complete":
                 break
 
