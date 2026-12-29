@@ -11,4 +11,4 @@ fi
 echo "🌐 Starting local SearXNG metasearch on http://127.0.0.1:8080 ..."
 cd "$ROOT_DIR/searxng"
 docker compose up -d
-echo "✅ SearXNG ready! Add SEARXNG_URL=http://127.0.0.1:8080 to your .env (or paste it in Arachnid Settings)."
+echo "✅ SearXNG ready! Add SEARXNG_URL=http://127.0.0.1:8080 to your .env (or paste it in AliSpi Settings)."

@@ -138,7 +138,7 @@ struct HUDView: View {
                 Circle()
                     .fill(client.isConnected ? Color(red: 0.19, green: 0.82, blue: 0.45) : Color.orange)
                     .frame(width: 8, height: 8)
-                Text("Arachnid")
+                Text("AliSpi")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
             }
@@ -352,7 +352,7 @@ struct HUDView: View {
     // MARK: - Apple Options Popover
     private var optionsPopover: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(targetLang == .ru ? "Параметры Arachnid" : "Arachnid Options")
+            Text(targetLang == .ru ? "Параметры AliSpi" : "AliSpi Options")
                 .font(.system(size: 14.5, weight: .semibold))
 
             HStack {
@@ -864,7 +864,7 @@ struct SettingsSheetView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Настройки провайдеров (BYOK / SearXNG)")
                 .font(.headline)
-            Text("Все ключи опциональны — без них Arachnid работает в бесплатном Zero-Key режиме. Подними ./scripts/start_searxng.sh и вставь http://127.0.0.1:8080 для 70+ поисковиков.")
+            Text("Все ключи опциональны — без них AliSpi работает в бесплатном Zero-Key режиме. Подними ./scripts/start_searxng.sh и вставь http://127.0.0.1:8080 для 70+ поисковиков.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

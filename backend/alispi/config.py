@@ -27,8 +27,8 @@ def _parse_safe_search() -> SafeSearchMode:
 class RuntimeConfig(BaseModel):
     """Mutable runtime configuration supporting zero-key mode and BYOK providers."""
 
-    host: str = Field(default_factory=lambda: os.getenv("ARACHNID_HOST", "127.0.0.1"))
-    port: int = Field(default_factory=lambda: int(os.getenv("ARACHNID_PORT", "8765")))
+    host: str = Field(default_factory=lambda: os.getenv("ALISPI_HOST", "127.0.0.1"))
+    port: int = Field(default_factory=lambda: int(os.getenv("ALISPI_PORT", "8765")))
 
     # Optional BYOK LLM credentials (leave empty for free zero-key mode)
     gemini_api_key: str = Field(default_factory=lambda: os.getenv("GEMINI_API_KEY", "").strip())
@@ -54,11 +54,11 @@ class RuntimeConfig(BaseModel):
     http_timeout: float = 8.0
     safe_search: SafeSearchMode = Field(default_factory=_parse_safe_search)
     export_dir: str = Field(
-        default_factory=lambda: os.getenv("ARACHNID_EXPORT_DIR", str(Path.home() / "Desktop" / "Arachnid")).strip()
+        default_factory=lambda: os.getenv("ALISPI_EXPORT_DIR", str(Path.home() / "Desktop" / "AliSpi")).strip()
     )
     browser_profile_dir: str = Field(
         default_factory=lambda: os.getenv(
-            "ARACHNID_BROWSER_PROFILES", str(Path.home() / "Library" / "Application Support" / "Arachnid" / "browsers")
+            "ALISPI_BROWSER_PROFILES", str(Path.home() / "Library" / "Application Support" / "AliSpi" / "browsers")
         ).strip()
     )
     blocked_domains: list[str] = Field(

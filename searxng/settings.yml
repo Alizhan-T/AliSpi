@@ -1,7 +1,7 @@
 use_default_settings: true
 
 general:
-  instance_name: "Arachnid Local Metasearch"
+  instance_name: "AliSpi Local Metasearch"
   enable_metrics: false
 
 search:
@@ -13,7 +13,7 @@ search:
     - json
 
 server:
-  secret_key: "arachnid-local-dev-change-me"
+  secret_key: "alispi-local-dev-change-me"
   limiter: false
   image_proxy: false
 

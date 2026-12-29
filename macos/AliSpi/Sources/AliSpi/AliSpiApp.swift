@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 @MainActor
-enum ArachnidEntrypoint {
+enum AliSpiEntrypoint {
     static let delegate = AppDelegate()
 
     static func main() {
@@ -69,9 +69,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // App Menu
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "Скрыть Arachnid", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: "Скрыть AliSpi", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Выход из Arachnid", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: "Выход из AliSpi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
@@ -162,15 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "ant.fill", accessibilityDescription: "Arachnid")
+            button.image = NSImage(systemSymbolName: "ant.fill", accessibilityDescription: "AliSpi")
         }
 
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Показать / скрыть Arachnid", action: #selector(toggleHUD), keyEquivalent: "k"))
+        menu.addItem(NSMenuItem(title: "Показать / скрыть AliSpi", action: #selector(toggleHUD), keyEquivalent: "k"))
         menu.addItem(NSMenuItem(title: "Вкл / выкл паука поверх экрана", action: #selector(toggleOverlay), keyEquivalent: "o"))
         menu.addItem(NSMenuItem(title: "Вернуть паука в портал", action: #selector(recallSpider), keyEquivalent: "r"))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Выход из Arachnid", action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Выход из AliSpi", action: #selector(quitApp), keyEquivalent: "q"))
 
         for item in menu.items where item.action != nil {
             item.target = self

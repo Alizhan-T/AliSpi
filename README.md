@@ -1,4 +1,4 @@
-# 🕷️ Arachnid v0.2 — Multilingual Deep Research Spider Crawler
+# 🕷️ AliSpi v0.2 — Multilingual Deep Research Spider Crawler
 
 An open-source **10-language global research crawler** with a **native macOS glass panel & desktop spider overlay** (`SwiftUI` + `AppKit`), where a slender matte-black **8-legged IK spider** with crimson eyes (or a **Swarm ×3**) literally crawls out of your floating search portal across your desktop windows, grows a live **Knowledge Graph**, and highlights real extracted lines from **GitHub, Hugging Face, YouTube, Bilibili, Reddit, Stack Overflow, Hacker News, arXiv, OpenAlex, Qiita, Habr, Dev.to, Wikipedia, and 70+ SearXNG engines** — translating everything into **Russian or English**.
 
@@ -25,7 +25,7 @@ Works **100% free out of the box (Zero-Key Mode)**, with optional **BYOK** suppo
 
 ## Browser Mode ("Search in my browsers")
 
-On by default in the macOS app (Options popover). Arachnid opens the browsers installed on your Mac in visible windows and searches:
+On by default in the macOS app (Options popover). AliSpi opens the browsers installed on your Mac in visible windows and searches:
 
 | Engine | Preferred browser |
 |---|---|
@@ -36,10 +36,10 @@ On by default in the macOS app (Options popover). Arachnid opens the browsers in
 
 If a preferred browser is missing, its engine opens in another installed one. Safari and Firefox are not supported.
 
-- **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/Arachnid/` with the page text (up to 8,000 characters each).
+- **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/AliSpi/` with the page text (up to 8,000 characters each).
 - **Separate profile:** your own tabs, cookies and passwords are not touched.
 - **Visible progress:** the panel shows the current stage and percentage, then a "Done" card with what was saved, which engines returned nothing and why a video was not downloaded.
-- **CAPTCHAs are never bypassed:** Arachnid waits up to 90 seconds for you to complete the check in the window (a yellow banner shows the countdown), then skips that engine.
+- **CAPTCHAs are never bypassed:** AliSpi waits up to 90 seconds for you to complete the check in the window (a yellow banner shows the countdown), then skips that engine.
 - **Out of the way:** the panel shrinks to Mini mode while the browsers are open and comes back when they close.
 
 ---
@@ -75,21 +75,21 @@ chmod +x run.sh
 ./run.sh
 ```
 
-`run.sh` automatically creates a Python `.venv`, installs backend dependencies, starts FastAPI on `127.0.0.1:8765`, compiles the SwiftUI macOS overlay, and launches **Arachnid**.
+`run.sh` automatically creates a Python `.venv`, installs backend dependencies, starts FastAPI on `127.0.0.1:8765`, compiles the SwiftUI macOS overlay, and launches **AliSpi**.
 
-### Build Standalone `Arachnid.app` & `.dmg` (No Terminal Needed)
+### Build Standalone `AliSpi.app` & `.dmg` (No Terminal Needed)
 
 ```bash
 ./scripts/build_app.sh
 ```
 
-Builds a release macOS app bundle with custom icon (`dist/Arachnid.app`), creates `dist/Arachnid-v0.2-macOS-arm64.dmg`, and installs directly to `/Applications/Arachnid.app` — open it from Spotlight or Dock and it automatically manages its own local Python backend.
+Builds a release macOS app bundle with custom icon (`dist/AliSpi.app`), creates `dist/AliSpi-v0.2-macOS-arm64.dmg`, and installs directly to `/Applications/AliSpi.app` — open it from Spotlight or Dock and it automatically manages its own local Python backend.
 
 ### Optional: Unlock 70+ Global Search Engines with Local SearXNG
 
 ```bash
 ./scripts/start_searxng.sh
-# Then set SEARXNG_URL=http://127.0.0.1:8080 in .env (or in Arachnid Settings)
+# Then set SEARXNG_URL=http://127.0.0.1:8080 in .env (or in AliSpi Settings)
 ```
 
 ### Run Backend Tests
@@ -121,14 +121,14 @@ Supported optional providers:
 
 ## Safety & Responsible Use
 
-Arachnid is built for **constructive learning, engineering, and research**:
+AliSpi is built for **constructive learning, engineering, and research**:
 - **Strict SafeSearch** is enforced on web search connectors (`kp=1` on DuckDuckGo, `safesearch=2` on SearXNG, `include_over_18=off` on Reddit).
-- **Pre-crawl query guardrails & domain filtering** (`backend/arachnid/safety.py`) block harmful, illegal, darknet (`.onion`/`.i2p`), and adult/NSFW queries and domains before crawling.
+- **Pre-crawl query guardrails & domain filtering** (`backend/alispi/safety.py`) block harmful, illegal, darknet (`.onion`/`.i2p`), and adult/NSFW queries and domains before crawling.
 - Everything runs locally on `127.0.0.1` — your queries, screen, and optional BYOK API keys stay on your machine.
 
 ### Disclaimer
 
-Arachnid is an open-source local research client provided **"AS IS"** under the MIT License without warranty of any kind. The author does **not** host, store, mirror, or control any third-party websites, videos, repositories, or external search results displayed by the application. Users are solely responsible for how they use this software and for complying with all applicable laws and third-party Terms of Service. Please report security issues or abusive domains via [SECURITY.md](SECURITY.md).
+AliSpi is an open-source local research client provided **"AS IS"** under the MIT License without warranty of any kind. The author does **not** host, store, mirror, or control any third-party websites, videos, repositories, or external search results displayed by the application. Users are solely responsible for how they use this software and for complying with all applicable laws and third-party Terms of Service. Please report security issues or abusive domains via [SECURITY.md](SECURITY.md).
 
 ---
 

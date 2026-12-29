@@ -1,6 +1,6 @@
 """Browser Mode: drives the real browsers installed on this Mac (visible windows) and collects a small set of results.
 
-Every browser runs with its own Arachnid profile, so personal tabs, cookies and passwords are never touched.
+Every browser runs with its own AliSpi profile, so personal tabs, cookies and passwords are never touched.
 CAPTCHAs and consent screens are never bypassed: the crawl pauses and lets the user complete them in the window.
 """
 

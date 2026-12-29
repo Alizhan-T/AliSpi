@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "Arachnid",
+    name: "AliSpi",
     platforms: [
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "Arachnid", targets: ["Arachnid"])
+        .executable(name: "AliSpi", targets: ["AliSpi"])
     ],
     targets: [
         .executableTarget(
-            name: "Arachnid",
-            path: "Sources/Arachnid"
+            name: "AliSpi",
+            path: "Sources/AliSpi"
         )
     ]
 )

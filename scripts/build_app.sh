@@ -2,13 +2,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MACOS_DIR="$ROOT_DIR/macos/Arachnid"
+MACOS_DIR="$ROOT_DIR/macos/AliSpi"
 DIST_DIR="$ROOT_DIR/dist"
-APP_DIR="$DIST_DIR/Arachnid.app"
-DMG_PATH="$DIST_DIR/Arachnid-v0.2-macOS-arm64.dmg"
+APP_DIR="$DIST_DIR/AliSpi.app"
+DMG_PATH="$DIST_DIR/AliSpi-v0.2-macOS-arm64.dmg"
 INSTALL_TO_APPS="${INSTALL_TO_APPS:-1}"
 
-echo "🕷️  Building standalone Arachnid.app (macOS)..."
+echo "🕷️  Building standalone AliSpi.app (macOS)..."
 
 mkdir -p "$DIST_DIR"
 rm -rf "$APP_DIR" "$DMG_PATH"
@@ -16,7 +16,7 @@ rm -rf "$APP_DIR" "$DMG_PATH"
 # 1. Compile Release Swift binary
 cd "$MACOS_DIR"
 swift build -c release --disable-sandbox
-BIN_PATH="$MACOS_DIR/.build/release/Arachnid"
+BIN_PATH="$MACOS_DIR/.build/release/AliSpi"
 
 # 2. Generate crisp macOS .icns app icon
 ICON_TMP="$DIST_DIR/.icon_tmp"
@@ -55,9 +55,9 @@ out_icns.write_bytes(b"icns" + struct.pack(">I", 8 + len(body)) + body)
 print(f"✓ Packed {out_icns} ({len(body) + 8} bytes)")
 PY
 
-# 3. Assemble Arachnid.app bundle
+# 3. Assemble AliSpi.app bundle
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/Arachnid"
+cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/AliSpi"
 cp "$ICON_TMP/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 cat > "$APP_DIR/Contents/Info.plist" <<EOF
@@ -66,17 +66,17 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Arachnid</string>
+  <string>AliSpi</string>
   <key>CFBundleDisplayName</key>
-  <string>Arachnid</string>
+  <string>AliSpi</string>
   <key>CFBundleIdentifier</key>
-  <string>dev.alizhan.arachnid</string>
+  <string>dev.alizhan.alispi</string>
   <key>CFBundleVersion</key>
   <string>0.2.0</string>
   <key>CFBundleShortVersionString</key>
   <string>0.2.0</string>
   <key>CFBundleExecutable</key>
-  <string>Arachnid</string>
+  <string>AliSpi</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundlePackageType</key>
@@ -85,7 +85,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
-  <key>ArachnidRepoRoot</key>
+  <key>AliSpiRepoRoot</key>
   <string>${ROOT_DIR}</string>
 </dict>
 </plist>
@@ -101,9 +101,9 @@ rm -rf "$ICON_TMP"
 DMG_STAGE="$DIST_DIR/.dmg_stage"
 rm -rf "$DMG_STAGE"
 mkdir -p "$DMG_STAGE"
-cp -R "$APP_DIR" "$DMG_STAGE/Arachnid.app"
+cp -R "$APP_DIR" "$DMG_STAGE/AliSpi.app"
 ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "Arachnid" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+hdiutil create -volname "AliSpi" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
 rm -rf "$DMG_STAGE"
 
 echo "✅ Built: $APP_DIR"
@@ -111,7 +111,7 @@ echo "✅ Built: $DMG_PATH"
 
 # 5. Install into /Applications if requested
 if [ "$INSTALL_TO_APPS" = "1" ]; then
-  rm -rf "/Applications/Arachnid.app"
-  cp -R "$APP_DIR" "/Applications/Arachnid.app"
-  echo "✅ Installed to /Applications/Arachnid.app (open via Spotlight or Dock!)"
+  rm -rf "/Applications/AliSpi.app"
+  cp -R "$APP_DIR" "/Applications/AliSpi.app"
+  echo "✅ Installed to /Applications/AliSpi.app (open via Spotlight or Dock!)"
 fi

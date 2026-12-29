@@ -222,7 +222,7 @@ async def export_crawl_to_folder(
 
     # 4. Top-level SUMMARY.md
     lines = [
-        f"# 🕷️ Arachnid Research: {query}",
+        f"# 🕷️ AliSpi Research: {query}",
         "",
         f"- **Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}",
         f"- **Results:** {len(results)}",

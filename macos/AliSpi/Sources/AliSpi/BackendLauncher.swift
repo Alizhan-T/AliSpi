@@ -1,7 +1,7 @@
 import Foundation
 
-/// Automatically starts and stops the bundled/local Python FastAPI backend when Arachnid.app launches/quits,
-/// so the user can open Arachnid.app directly from /Applications, Spotlight, or Dock with zero Terminal usage.
+/// Automatically starts and stops the bundled/local Python FastAPI backend when AliSpi.app launches/quits,
+/// so the user can open AliSpi.app directly from /Applications, Spotlight, or Dock with zero Terminal usage.
 @MainActor
 final class BackendLauncher {
     private var process: Process?
@@ -26,7 +26,7 @@ final class BackendLauncher {
         proc.currentDirectoryURL = URL(fileURLWithPath: backendDir)
 
         var env = ProcessInfo.processInfo.environment
-        env["ARACHNID_PORT"] = String(port)
+        env["ALISPI_PORT"] = String(port)
         env["PYTHONUNBUFFERED"] = "1"
         proc.environment = env
 
@@ -73,13 +73,13 @@ final class BackendLauncher {
         let fm = FileManager.default
         var candidateRoots: [String] = []
 
-        // 1. Inside Arachnid.app/Contents/Resources/backend (portable bundle)
+        // 1. Inside AliSpi.app/Contents/Resources/backend (portable bundle)
         if let resPath = Bundle.main.resourcePath {
             candidateRoots.append((resPath as NSString).appendingPathComponent("backend"))
         }
 
-        // 2. Recorded repo root inside Info.plist (ArachnidRepoRoot)
-        if let repoRoot = Bundle.main.object(forInfoDictionaryKey: "ArachnidRepoRoot") as? String, !repoRoot.isEmpty {
+        // 2. Recorded repo root inside Info.plist (AliSpiRepoRoot)
+        if let repoRoot = Bundle.main.object(forInfoDictionaryKey: "AliSpiRepoRoot") as? String, !repoRoot.isEmpty {
             candidateRoots.append((repoRoot as NSString).appendingPathComponent("backend"))
         }
 

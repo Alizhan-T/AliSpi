@@ -14,7 +14,7 @@ from .models import AskRequest, AskResponse, CrawlRequest, CrawlResponse
 from .safety import check_query_safety
 
 app = FastAPI(
-    title="Arachnid Multilingual Crawler API",
+    title="AliSpi Multilingual Crawler API",
     version=__version__,
     description="Open-source 10-language web, GitHub, video, forum & paper crawler with Deep Research and Ask Results.",
 )
@@ -41,7 +41,7 @@ async def reject_foreign_origins(request: Request, call_next):
 async def root() -> str:
     return (
         "<html><body style='font-family:ui-monospace,monospace;background:#07090f;color:#e2e8f0;padding:32px'>"
-        "<h1>🕷️ Arachnid Crawler Backend v0.2</h1>"
+        "<h1>🕷️ AliSpi Crawler Backend v0.2</h1>"
         "<p>Status: <b style='color:#10b981'>running</b> · WebSocket: <code>ws://127.0.0.1:8765/ws/crawl</code> · "
         "REST docs: <a href='/docs' style='color:#38bdf8'>/docs</a></p>"
         "</body></html>"

@@ -1,11 +1,11 @@
-"""Run the Arachnid FastAPI + WebSocket backend server."""
+"""Run the AliSpi FastAPI + WebSocket backend server."""
 
 import uvicorn
-from arachnid.config import config
+from alispi.config import config
 
 if __name__ == "__main__":
     uvicorn.run(
-        "arachnid.server:app",
+        "alispi.server:app",
         host=config.host,
         port=config.port,
         reload=False,

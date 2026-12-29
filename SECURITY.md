@@ -2,7 +2,7 @@
 
 ## Scope
 
-Arachnid is a local-only research assistant (`127.0.0.1`) designed for safe, lawful engineering and educational discovery. It enforces SafeSearch and pre-crawl content/domain filters by default and does not host or redistribute third-party content.
+AliSpi is a local-only research assistant (`127.0.0.1`) designed for safe, lawful engineering and educational discovery. It enforces SafeSearch and pre-crawl content/domain filters by default and does not host or redistribute third-party content.
 
 ## Reporting a Vulnerability or Abuse
 
@@ -13,7 +13,7 @@ If you discover a security vulnerability, privacy issue, or a harmful domain tha
 
 ## Non-Goals
 
-Arachnid will **not** accept pull requests or feature requests that:
+AliSpi will **not** accept pull requests or feature requests that:
 - Disable or bypass SafeSearch or built-in content safety filters by default.
 - Bypass paywalls, authentication walls, CAPTCHAs, or access controls.
 - Target darknet services or facilitate unauthorized data scraping.

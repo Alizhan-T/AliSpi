@@ -60,7 +60,7 @@ async def _search_github_repos(
 ) -> list[RawCandidate]:
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "Arachnid-Crawler/0.2",
+        "User-Agent": "AliSpi-Crawler/0.2",
     }
     if cfg.github_token:
         headers["Authorization"] = f"Bearer {cfg.github_token}"
@@ -195,7 +195,7 @@ async def enrich_github_readme(
 
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "Arachnid-Crawler/0.2",
+        "User-Agent": "AliSpi-Crawler/0.2",
     }
     if cfg.github_token:
         headers["Authorization"] = f"Bearer {cfg.github_token}"

@@ -1,4 +1,4 @@
-"""Transparent content-safety guardrails and configurable SafeSearch for Arachnid.
+"""Transparent content-safety guardrails and configurable SafeSearch for AliSpi.
 
 Two distinct layers:
 1. Always-on hard safety blocks (cannot be disabled via SAFE_SEARCH):
@@ -39,8 +39,8 @@ _HARD_BLOCKED_QUERY_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
             r"детск\w*\s+порн\w*|цп\s+ссылк\w*|педофил\w*\s+(видео|сайт|скачать))\b",
             re.I,
         ),
-        "Запрос заблокирован политикой безопасности Arachnid.",
-        "Query blocked by Arachnid safety policy.",
+        "Запрос заблокирован политикой безопасности AliSpi.",
+        "Query blocked by AliSpi safety policy.",
     ),
     (
         re.compile(
@@ -48,8 +48,8 @@ _HARD_BLOCKED_QUERY_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
             r"как\s+(сделать|собрать|сварить)\s+(бомб\w*|взрывчатк\w*|меф\w*|амфетамин\w*|наркотик\w*|оружие\s+дома))\b",
             re.I,
         ),
-        "Arachnid не ищет инструкции по созданию оружия, взрывчатки или запрещённых веществ.",
-        "Arachnid does not search for weapons, explosives, or illegal substance manufacturing.",
+        "AliSpi не ищет инструкции по созданию оружия, взрывчатки или запрещённых веществ.",
+        "AliSpi does not search for weapons, explosives, or illegal substance manufacturing.",
     ),
     (
         re.compile(
@@ -70,8 +70,8 @@ _HARD_BLOCKED_QUERY_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
             r"onlyfans\s+leaks?|слив\s+(интим\w*|онлифанс\w*|нюдс\w*)|revenge\s+porn)\b",
             re.I,
         ),
-        "Arachnid не ищет даркнет, вредонос, кардинг, утечки личных данных и несогласованные сливы.",
-        "Arachnid does not search for darknet markets, cybercrime tools, data leaks, or non-consensual leaks.",
+        "AliSpi не ищет даркнет, вредонос, кардинг, утечки личных данных и несогласованные сливы.",
+        "AliSpi does not search for darknet markets, cybercrime tools, data leaks, or non-consensual leaks.",
     ),
 ]
 
@@ -141,8 +141,8 @@ def check_query_safety(query: str, safe_search: SafeSearchMode = "strict") -> Sa
     if safe_search != "off" and _SAFESEARCH_ADULT_PATTERN.search(normalized):
         return SafetyVerdict(
             allowed=False,
-            reason_ru="Arachnid работает в режиме SafeSearch и фильтрует запросы 18+ (настройка SAFE_SEARCH в .env).",
-            reason_en="Arachnid is running in SafeSearch mode and filters 18+ queries (configure SAFE_SEARCH in .env).",
+            reason_ru="AliSpi работает в режиме SafeSearch и фильтрует запросы 18+ (настройка SAFE_SEARCH в .env).",
+            reason_en="AliSpi is running in SafeSearch mode and filters 18+ queries (configure SAFE_SEARCH in .env).",
         )
 
     return SafetyVerdict(allowed=True)

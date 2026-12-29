@@ -9,12 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from arachnid.config import RuntimeConfig, config
-from arachnid.engine import CrawlEngine
-from arachnid.models import CrawlRequest
-from arachnid.server import app
-from arachnid.sources import browser as br
-from arachnid.translator import TranslatorSynthesizer
+from alispi.config import RuntimeConfig, config
+from alispi.engine import CrawlEngine
+from alispi.models import CrawlRequest
+from alispi.server import app
+from alispi.sources import browser as br
+from alispi.translator import TranslatorSynthesizer
 
 BASE = "http://127.0.0.1:8765"
 
@@ -89,7 +89,7 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
         return cand
 
     monkeypatch.setattr(TranslatorSynthesizer, "translate_text", same_text)
-    monkeypatch.setattr("arachnid.engine.enrich_youtube_transcript", no_transcript)
+    monkeypatch.setattr("alispi.engine.enrich_youtube_transcript", no_transcript)
     cfg = RuntimeConfig(export_dir=str(tmp_path / "out"), browser_profile_dir=str(tmp_path / "profiles"))
     events: list[dict] = []
 
@@ -122,8 +122,8 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
 
 
 def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
-    from arachnid import exporter
-    from arachnid.models import CrawlResult
+    from alispi import exporter
+    from alispi.models import CrawlResult
 
     assert exporter._classify_failure("ERROR: This video is DRM protected") == "protected"
     assert exporter._classify_failure("ERROR: Private video. Sign in if you have access") == "login"

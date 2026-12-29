@@ -191,7 +191,7 @@ async def _search_gnews_rss(
         resp = await client.get(
             "https://news.google.com/rss/search",
             params={"q": query, "hl": hl, "gl": gl, "ceid": ceid},
-            headers={"User-Agent": "ArachnidCrawler/0.2"},
+            headers={"User-Agent": "AliSpiCrawler/0.2"},
             timeout=5.5,
         )
         if resp.status_code != 200 or "<rss" not in resp.text:
@@ -365,7 +365,7 @@ async def _search_habr_rss(client: httpx.AsyncClient, query: str, limit: int = 2
         resp = await client.get(
             "https://habr.com/ru/rss/search/",
             params={"q": query, "order_by": "relevance", "target_type": "posts"},
-            headers={"User-Agent": "ArachnidCrawler/0.2"},
+            headers={"User-Agent": "AliSpiCrawler/0.2"},
             timeout=5.5,
         )
         if resp.status_code != 200:
@@ -460,7 +460,7 @@ async def _search_wikipedia(
                 "format": "json",
                 "utf8": 1,
             },
-            headers={"User-Agent": "Arachnid-Crawler/0.2 (https://github.com/Alizhan-T/crawler)"},
+            headers={"User-Agent": "AliSpi-Crawler/0.2 (https://github.com/Alizhan-T/crawler)"},
             timeout=5.0,
         )
         if resp.status_code != 200:

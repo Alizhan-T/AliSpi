@@ -181,7 +181,7 @@ class TranslatorSynthesizer:
             msg = (
                 "Сначала запусти поиск, чтобы у паука были собранные источники для ответа."
                 if target_lang == "ru"
-                else "Run a crawl first so Arachnid has captured sources to answer from."
+                else "Run a crawl first so AliSpi has captured sources to answer from."
             )
             return msg, []
 
@@ -212,7 +212,7 @@ class TranslatorSynthesizer:
                 for i, r in enumerate(top_sources)
             )
             prompt = (
-                f"You are Arachnid's research analyst. Answer the user's follow-up question concisely in {out_lang} "
+                f"You are AliSpi's research analyst. Answer the user's follow-up question concisely in {out_lang} "
                 f"using ONLY the crawled sources below. Cite sources inline as [1], [2], etc.\n\n"
                 f"Question: {question}\n\nCrawled sources:\n{context_block}"
             )
@@ -316,7 +316,7 @@ class TranslatorSynthesizer:
             for r in results[:16]
         ]
         prompt = (
-            f"You are Arachnid, a cross-lingual research analyst. Write a concise, high-signal 3–5 sentence summary "
+            f"You are AliSpi, a cross-lingual research analyst. Write a concise, high-signal 3–5 sentence summary "
             f"in {out_lang_name} answering the user's query based on the {waves}-wave crawl results below. "
             f"Cite original language tags like [JA], [ZH], [EN], [DE] and highlight concrete repositories, papers, or videos. "
             f"Plain text only.\n\nUser query: {query}\n\nSources:\n" + "\n".join(digest_lines)

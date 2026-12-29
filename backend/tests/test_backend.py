@@ -1,17 +1,17 @@
-"""Unit & integration tests for Arachnid v0.2 (multilingual, Deep Research, Ask Results & safety)."""
+"""Unit & integration tests for AliSpi v0.2 (multilingual, Deep Research, Ask Results & safety)."""
 
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from arachnid.config import RuntimeConfig, config as global_config
-from arachnid.models import CrawlResult, RawCandidate
-from arachnid.safety import check_query_safety, is_safe_candidate
-from arachnid.server import app
-from arachnid.sources.papers import _reconstruct_abstract
-from arachnid.sources.video import _extract_yt_initial_data, _fmt_time, _walk_video_renderers
-from arachnid.sources.web import _unwrap_ddg_url
-from arachnid.translator import TranslatorSynthesizer, _extract_json_object, extract_highlights
+from alispi.config import RuntimeConfig, config as global_config
+from alispi.models import CrawlResult, RawCandidate
+from alispi.safety import check_query_safety, is_safe_candidate
+from alispi.server import app
+from alispi.sources.papers import _reconstruct_abstract
+from alispi.sources.video import _extract_yt_initial_data, _fmt_time, _walk_video_renderers
+from alispi.sources.web import _unwrap_ddg_url
+from alispi.translator import TranslatorSynthesizer, _extract_json_object, extract_highlights
 
 
 def test_health_and_config_endpoints(monkeypatch) -> None:
@@ -178,7 +178,7 @@ def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:
             )
         ]
 
-    import arachnid.engine as eng
+    import alispi.engine as eng
 
     monkeypatch.setattr(TranslatorSynthesizer, "expand_queries", fake_expand)
     monkeypatch.setattr(TranslatorSynthesizer, "translate_text", fake_translate)
@@ -283,7 +283,7 @@ def test_safesearch_off_keeps_hard_blocks_intact() -> None:
 
 def test_folder_exporter_creates_organized_pack(tmp_path) -> None:
     import asyncio
-    from arachnid.exporter import export_crawl_to_folder
+    from alispi.exporter import export_crawl_to_folder
 
     sample = [
         CrawlResult(

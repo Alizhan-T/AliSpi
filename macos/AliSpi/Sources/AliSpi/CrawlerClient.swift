@@ -386,7 +386,7 @@ final class CrawlerClient: ObservableObject {
                 exportedVideosCount = vc
             }
             let folderName = URL(fileURLWithPath: lastExportPath).lastPathComponent
-            pushLog("📂 SAVED → Desktop/Arachnid/\(folderName)" + (exportedVideosCount > 0 ? " (+\(exportedVideosCount) MP4)" : ""))
+            pushLog("📂 SAVED → Desktop/AliSpi/\(folderName)" + (exportedVideosCount > 0 ? " (+\(exportedVideosCount) MP4)" : ""))
 
         case "summary_ready":
             if let s = dict["summary"] as? String { summary = s }

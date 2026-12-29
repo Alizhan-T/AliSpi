@@ -3,7 +3,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// Renders a crisp 1024x1024 macOS app icon for Arachnid:
+// Renders a crisp 1024x1024 macOS app icon for AliSpi:
 // Bold geometric letter "A" with a glowing dark portal inside, and a neon wireframe spider emerging out of it!
 guard CommandLine.arguments.count >= 2 else {
     fputs("Usage: generate_icon.swift <output_png_path>\n", stderr)

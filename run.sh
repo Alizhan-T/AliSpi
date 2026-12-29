@@ -3,11 +3,11 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
-MACOS_DIR="$ROOT_DIR/macos/Arachnid"
+MACOS_DIR="$ROOT_DIR/macos/AliSpi"
 VENV_DIR="$BACKEND_DIR/.venv"
-PORT="${ARACHNID_PORT:-8765}"
+PORT="${ALISPI_PORT:-8765}"
 
-echo "🕷️  Arachnid — Multilingual Spider Crawler"
+echo "🕷️  AliSpi — Multilingual Spider Crawler"
 
 # 1. Prepare Python backend venv if missing
 if [ ! -d "$VENV_DIR" ]; then
@@ -30,7 +30,7 @@ BACKEND_PID=$!
 
 cleanup() {
   echo ""
-  echo "→ Stopping Arachnid backend (PID $BACKEND_PID)..."
+  echo "→ Stopping AliSpi backend (PID $BACKEND_PID)..."
   kill "$BACKEND_PID" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
@@ -44,7 +44,7 @@ for _ in $(seq 1 25); do
 done
 
 # 3. Build & launch native macOS SwiftUI spider overlay app
-echo "→ Building & launching native macOS Arachnid overlay..."
+echo "→ Building & launching native macOS AliSpi overlay..."
 cd "$MACOS_DIR"
 swift build
-exec "$MACOS_DIR/.build/debug/Arachnid"
+exec "$MACOS_DIR/.build/debug/AliSpi"
