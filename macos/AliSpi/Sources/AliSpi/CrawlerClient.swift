@@ -203,6 +203,7 @@ final class CrawlerClient: ObservableObject {
 
     func cancelCrawl() {
         sendJSON(["action": "cancel"])
+        if isCrawling { statusMessage = providerLabel(lang: .ru) }
         isCrawling = false
         spiderEngine?.recallToNest()
     }
