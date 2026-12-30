@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- **One spider everywhere:** thin straight lines, a dot on every joint and a narrow body with a red mark. It replaces the different spiders of the Hunt view, the graph, the reader, the desktop, the intro and the report, stays sharp on light and dark pages and keeps all seven colours.
+- **You can see it read:** in the Hunt view the feet stand on words and frame them. Words from your query turn red, and red threads lead to them from the spider.
+- A page that only asks to prove being human is no longer "read": the saved text is shown instead. Pages you open yourself are left as they are.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.4.0
 
 - **A report instead of a pile of files:** every search ends with one page, `Open me.html`. It has the main points with a link to where each came from, a search box, filters and a PDF button, and it works offline. The new **Open report** button opens it.

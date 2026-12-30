@@ -22,6 +22,7 @@ struct LiveHuntSplitView: View {
     @State private var autoRotateTask: Task<Void, Never>? = nil
 
     private var ru: Bool { targetLang == .ru }
+    private static let bannerHeight: CGFloat = 28
     private var siteCount: Int { Set(client.discoveredTabs.map(\.source)).count }
 
     private var filteredResults: [CrawlResultItem] {
@@ -63,8 +64,8 @@ struct LiveHuntSplitView: View {
             let seamX = vaultW
             let browserOriginX = vaultW + 2
             let browserW = max(320, totalW - browserOriginX)
-            // Tab bar (34) + Address bar (38) = 72pt browser chrome above live WKWebView viewport
-            let chromeH: CGFloat = 72
+            // Tab bar (34) + address bar (38) and, for a saved copy, the banner above the page
+            let chromeH: CGFloat = 72 + (webController.showsOfflineCopy ? Self.bannerHeight : 0)
             let viewportRect = CGRect(x: browserOriginX, y: chromeH, width: browserW, height: max(120, totalH - chromeH))
 
             ZStack(alignment: .topLeading) {
@@ -620,8 +621,9 @@ struct LiveHuntSplitView: View {
         }
         .font(.system(size: 11.5, weight: .medium))
         .foregroundStyle(Color(red: 0.42, green: 0.24, blue: 0.0))
+        .lineLimit(1)
         .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .frame(height: Self.bannerHeight)
         .background(Color(red: 1.0, green: 0.90, blue: 0.70))
     }
 
@@ -1186,6 +1188,8 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
                 range.setEnd(node, m.index + m[0].length);
                 const r = range.getClientRects()[0];
                 if (!r || r.top < top || r.bottom > bottom || r.width < 8 || r.height > 60) continue;
+                const over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                if (!over || !(block.contains(over) || over.contains(block))) continue;  // under a pop-up
                 const word = m[0].toLowerCase();
                 out.push(r.left, r.top, r.width, r.height, stems.some(s => word.startsWith(s)) ? 1 : 0);
                 if (out.length > 3500) return out;
