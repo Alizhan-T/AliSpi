@@ -92,12 +92,12 @@ async def search_youtube(
     return merged
 
 
-def _ddgs_videos_sync(query: str, region: str, safesearch: str, max_results: int) -> list[dict]:
+def _ddgs_videos_sync(query: str, region: str, safesearch: str, max_results: int, page: int = 1) -> list[dict]:
     import time
 
     for attempt in range(2):
         try:
-            rows = list(DDGS().videos(query, region=region, safesearch=safesearch, max_results=max_results) or [])
+            rows = list(DDGS().videos(query, region=region, safesearch=safesearch, max_results=max_results, page=page) or [])
             if rows:
                 return rows
         except Exception:
@@ -114,12 +114,13 @@ async def _search_ddgs_videos(
     wave: int = 1,
     safe_search: str = "strict",
     skip_yt_family: bool = False,
+    page: int = 1,
 ) -> list[RawCandidate]:
     if not query.strip():
         return []
     ss = "on" if safe_search == "strict" else ("moderate" if safe_search == "moderate" else "off")
     region = "ru-ru" if lang == "RU" else "us-en"
-    rows = await asyncio.to_thread(_ddgs_videos_sync, query, region, ss, limit + (6 if skip_yt_family else 2))
+    rows = await asyncio.to_thread(_ddgs_videos_sync, query, region, ss, limit + (6 if skip_yt_family else 2), page)
     out: list[RawCandidate] = []
     for row in rows:
         url = (row.get("content") or row.get("url") or "").strip()
@@ -155,21 +156,34 @@ async def _search_ddgs_videos(
     return out
 
 
-_VIDEO_WORD = {"RU": "видео", "EN": "video"}
-_OTHER_VIDEO_SITES = {"RU": ("rutube.ru", "vkvideo.ru"), "EN": ("dailymotion.com", "vimeo.com")}
+# Every round asks differently: (words added to the query, sites worth asking directly, page of results)
+_ROUNDS: tuple[tuple[dict[str, str], dict[str, tuple[str, ...]], int], ...] = (
+    ({"RU": "видео", "EN": "video"}, {"RU": ("rutube.ru", "vkvideo.ru"), "EN": ("dailymotion.com", "vimeo.com")}, 1),
+    ({"RU": "смотреть онлайн", "EN": "watch online"}, {"RU": ("dzen.ru", "ok.ru"), "EN": ("rumble.com", "archive.org")}, 1),
+    ({"RU": "видео", "EN": "video"}, {"RU": ("my.mail.ru",), "EN": ("odysee.com", "tiktok.com")}, 2),
+    ({"RU": "ролик hd", "EN": "full video hd"}, {}, 1),
+    ({"RU": "смотреть онлайн", "EN": "watch online"}, {}, 2),
+    ({"RU": "видео", "EN": "video"}, {}, 3),
+)
+SEARCH_ROUNDS = len(_ROUNDS)
 
 
-async def search_other_sites(cfg: RuntimeConfig, expanded_queries: dict[str, str]) -> tuple[list[RawCandidate], list[RawCandidate]]:
-    """A wider search for when the first videos could not be downloaded: (videos outside YouTube, pages that may hold one)."""
+async def search_other_sites(
+    cfg: RuntimeConfig, expanded_queries: dict[str, str], number: int = 0
+) -> tuple[list[RawCandidate], list[RawCandidate]]:
+    """One more round of search when videos are still missing: (videos outside YouTube, pages that may hold one)."""
     adult = cfg.safe_search == "off"
     safe = {"strict": "on", "moderate": "moderate"}.get(cfg.safe_search, "off")
+    words, sites, page = _ROUNDS[number]
     tasks: list = []
     for lang, query in list(expanded_queries.items())[:2]:
-        tasks.append(_search_ddgs_videos(lang, query, limit=40, safe_search=cfg.safe_search, skip_yt_family=True))
-        texts = [f"{query} {_VIDEO_WORD.get(lang, 'video')}"]
+        if number < 3:
+            tasks.append(
+                _search_ddgs_videos(lang, query, limit=40, safe_search=cfg.safe_search, skip_yt_family=True, page=number + 1)
+            )
+        tasks.append(_search_ddgs_pages(lang, f"{query} {words.get(lang, words['EN'])}", safe, page))
         if not adult:
-            texts += [f"{query} site:{site}" for site in _OTHER_VIDEO_SITES.get(lang, ())]
-        tasks += [_search_ddgs_pages(lang, text, safe) for text in texts]
+            tasks += [_search_ddgs_pages(lang, f"{query} site:{site}", safe) for site in sites.get(lang, ())]
     batches = await asyncio.gather(*tasks, return_exceptions=True)
     videos: list[RawCandidate] = []
     pages: list[RawCandidate] = []
@@ -183,8 +197,8 @@ async def search_other_sites(cfg: RuntimeConfig, expanded_queries: dict[str, str
     return videos, pages
 
 
-async def _search_ddgs_pages(lang: str, text: str, safesearch: str) -> list[RawCandidate]:
-    rows = await asyncio.to_thread(_ddgs_text_sync, text, DDG_REGIONS.get(lang, "wt-wt"), safesearch, 25)
+async def _search_ddgs_pages(lang: str, text: str, safesearch: str, page: int = 1) -> list[RawCandidate]:
+    rows = await asyncio.to_thread(_ddgs_text_sync, text, DDG_REGIONS.get(lang, "wt-wt"), safesearch, 25, page)
     out: list[RawCandidate] = []
     for row in rows:
         url, title = (row.get("href") or "").strip(), (row.get("title") or "").strip()

@@ -252,13 +252,78 @@ def test_other_sites_are_relevant_safe_and_take_turns(monkeypatch) -> None:
     def cand(url: str, title: str = "Смешные котики") -> RawCandidate:
         return RawCandidate(id=url, type="video", lang="RU", source="x", url=url, title=title)
 
-    async def search(_cfg, _queries):
+    async def search(_cfg, _queries, _number):
         return [
-            cand("https://a.kz/1"), cand("https://a.kz/2"), cand("https://down.kz/1"), cand("https://b.kz/1"),
+            cand("https://a.kz/1"), cand("https://silent.kz/1"), cand("https://a.kz/2"), cand("https://down.kz/1"), cand("https://b.kz/1"),
             cand("https://c.kz/1", "Ремонт двигателя"), cand("https://pornhub.com/1"), cand("https://d.kz/1"), cand("https://e.kz/1"),
         ], []
 
     monkeypatch.setattr(eng, "search_other_sites", search)
+
+    async def silent(_client, hosts):
+        assert "down.kz" not in hosts and "c.kz" not in hosts  # only candidates that may be used are checked
+        return {"silent.kz"}
+
+    monkeypatch.setattr(eng, "silent_hosts", silent)
     engine = CrawlEngine(RuntimeConfig(safe_search="strict"))
-    found = asyncio.run(engine._find_other_videos(None, {"RU": "котики"}, [_result("https://e.kz/1")], {"down.kz"}))
+    found = asyncio.run(engine._find_other_videos(None, {"RU": "котики"}, [_result("https://e.kz/1")], blocked := {"down.kz"}))
+    assert blocked == {"down.kz", "silent.kz"}
     assert [c.url for c in found] == ["https://a.kz/1", "https://b.kz/1", "https://d.kz/1", "https://a.kz/2"]
+
+
+def test_searches_round_after_round_until_a_video_is_saved(monkeypatch, tmp_path) -> None:
+    import alispi.engine as eng
+    from alispi.models import RawCandidate
+
+    rounds: list[int] = []
+
+    async def first(*_a, **_k):
+        return [RawCandidate(id="y", type="video", lang="RU", source="youtube.com", url="https://youtube.com/watch?v=1", title="Смешные котики")]
+
+    async def nothing(*_a, **_k):
+        return []
+
+    async def search(_cfg, _queries, number):
+        rounds.append(number)
+        site = {1: "bad", 3: "good"}.get(number)
+        found = [RawCandidate(id=f"r{number}", type="video", lang="RU", source="x", url=f"https://{site}.kz/1", title="Смешные котики")]
+        return (found if site else []), []
+
+    async def silent(_client, _hosts):
+        return set()
+
+    async def same(self, text, target_lang, source_lang="auto"):
+        return text
+
+    async def unchanged(_client, cand):
+        return cand
+
+    async def fake(url, *_args, **_kwargs):
+        return None if "good" in url else "unreachable"
+
+    monkeypatch.setattr(eng, "search_youtube", first)
+    for name in ("search_papers", "search_forums", "search_web_multilingual"):
+        monkeypatch.setattr(eng, name, nothing)
+    monkeypatch.setattr(eng, "search_other_sites", search)
+    monkeypatch.setattr(eng, "silent_hosts", silent)
+    monkeypatch.setattr(eng, "enrich_youtube_transcript", unchanged)
+    monkeypatch.setattr(TranslatorSynthesizer, "translate_text", same)
+    monkeypatch.setattr(exporter, "_download_video_mp4", fake)
+    engine = CrawlEngine(RuntimeConfig(export_dir=str(tmp_path)))
+    resp = asyncio.run(engine.run(CrawlRequest(query="котики", max_videos=1)))
+    assert resp.videos_downloaded == 1 and rounds == [0, 1, 2, 3]
+
+
+def test_silent_sites_are_told_apart_from_answering_ones() -> None:
+    from alispi.sources.fetcher import silent_hosts
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "dead.kz":
+            raise httpx.ConnectTimeout("no answer", request=request)
+        return httpx.Response(403)
+
+    async def check() -> set[str]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+            return await silent_hosts(client, {"dead.kz", "alive.kz"})
+
+    assert asyncio.run(check()) == {"dead.kz"}

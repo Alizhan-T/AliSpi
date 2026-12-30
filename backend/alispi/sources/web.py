@@ -136,12 +136,12 @@ async def search_web_multilingual(
     return merged
 
 
-def _ddgs_text_sync(query: str, region: str, safesearch: str, max_results: int) -> list[dict]:
+def _ddgs_text_sync(query: str, region: str, safesearch: str, max_results: int, page: int = 1) -> list[dict]:
     import time
 
     for attempt in range(2):
         try:
-            rows = list(DDGS().text(query, region=region, safesearch=safesearch, max_results=max_results) or [])
+            rows = list(DDGS().text(query, region=region, safesearch=safesearch, max_results=max_results, page=page) or [])
             if rows:
                 return rows
         except Exception:

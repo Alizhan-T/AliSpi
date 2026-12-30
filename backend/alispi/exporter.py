@@ -74,7 +74,7 @@ START_SECONDS = 90  # to open the page and find the stream
 STALL_SECONDS = 300  # silence during a download, e.g. while a long video is being merged
 MAX_PARALLEL_DOWNLOADS = 4
 MAX_SHOWN_FAILURES = 4
-GIVE_UP_SECONDS = 300  # stop trying other sites when nothing has worked for this long
+GIVE_UP_SECONDS = 600  # stop trying other sites when nothing has worked for this long
 QUICK_FAILURE_SECONDS = 12
 KEEP_FREE_BYTES = 2 * 1024**3  # never fill the disk completely
 PROGRESS_PREFIX = "ALISPI_PROGRESS"
@@ -517,6 +517,14 @@ async def export_crawl_to_folder(
     downloaded_count = succeeded
     _write_json()
 
+    # Sites that were skipped without a download attempt because they do not answer at all
+    skipped = sorted(sites_down - {site_of(f["url"]) for f in failures})
+    silent = [{
+        "title": f"ещё сайтов: {len(skipped)}" if target_lang == "ru" else f"{len(skipped)} more sites",
+        "url": "",
+        "reason": "не открываются из этой сети" if target_lang == "ru" else "cannot be reached from this network",
+    }] if skipped else []
+
     # 4. Top-level SUMMARY.md
     lines = [
         f"# 🕷️ AliSpi Research: {query}",
@@ -525,6 +533,7 @@ async def export_crawl_to_folder(
         f"- **Results:** {len(results)}",
         f"- **Videos downloaded (MP4):** {downloaded_count}",
         *(f"- **Not downloaded ({f['reason']}):** [{f['title']}]({f['url']})" for f in failures),
+        *([f"- **{silent[0]['title']}, {silent[0]['reason']}:** {', '.join(skipped)}"] if silent else []),
         "",
         "## Cross-Lingual Summary",
         "",
@@ -549,5 +558,5 @@ async def export_crawl_to_folder(
         "files_saved": len(results),
         "videos_downloaded": downloaded_count,
         # With enough backups a failed candidate is not a problem worth showing
-        "video_failures": _shown_failures(failures) if succeeded < goal else [],
+        "video_failures": _shown_failures(failures) + silent if succeeded < goal else [],
     }

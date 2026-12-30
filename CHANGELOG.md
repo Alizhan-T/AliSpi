@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.7
+
+- **Keeps looking for videos much longer:** up to six rounds of search with different wording, more result pages and more sites, until the number you chose is saved or nothing has worked for 10 minutes.
+- Sites that do not answer from your network are found at once and skipped, so time goes to the ones that work. The result says how many there were.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.6
 
 - **New Hunt view:** real pages open inside AliSpi, the spider walks over them, marks the matching passages and throws the finds into the list on the left. The built-in browser keeps no cookies or history.

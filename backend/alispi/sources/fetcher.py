@@ -173,6 +173,23 @@ def _extract_html5_streams(soup: BeautifulSoup, base: str) -> list[str]:
     return streams
 
 
+async def silent_hosts(client: httpx.AsyncClient, hosts: set[str]) -> set[str]:
+    """Hosts that cannot be reached from this network at all. Any answer, even an error page, counts as reachable."""
+    limit = asyncio.Semaphore(12)
+
+    async def _check(host: str) -> str | None:
+        async with limit:
+            try:
+                async with client.stream(
+                    "GET", f"https://{host}/", headers=DEFAULT_HEADERS, follow_redirects=False, timeout=httpx.Timeout(6, connect=5)
+                ):
+                    return None
+            except httpx.TransportError:
+                return host
+
+    return {host for host in await asyncio.gather(*(_check(h) for h in hosts)) if host}
+
+
 async def _fetch_html(client: httpx.AsyncClient, url: str) -> tuple[str, str]:
     try:
         resp = await client.get(
