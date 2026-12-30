@@ -77,11 +77,11 @@ struct KnowledgeGraphView: View {
 
                         // Language hubs
                         for hub in layout.langHubs {
-                            let r: CGFloat = 12.5
+                            let r = hub.radius
                             ctx.fill(Path(ellipseIn: CGRect(x: hub.pos.x - r, y: hub.pos.y - r, width: r * 2, height: r * 2)), with: .color(Color(red: 0.12, green: 0.13, blue: 0.16)))
                             ctx.stroke(Path(ellipseIn: CGRect(x: hub.pos.x - r, y: hub.pos.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.32)), lineWidth: 1.1)
                             ctx.draw(
-                                Text(hub.lang).font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundColor(.white.opacity(0.9)),
+                                Text(hub.lang).font(.system(size: min(11, r), weight: .semibold, design: .rounded)).foregroundColor(.white.opacity(0.9)),
                                 at: hub.pos,
                                 anchor: .center
                             )
@@ -99,8 +99,8 @@ struct KnowledgeGraphView: View {
 
                             ctx.draw(
                                 Text(node.item.source.prefix(15)).font(.system(size: 11, weight: .medium)).foregroundColor(node.isSelected ? .white : .white.opacity(0.68)),
-                                at: CGPoint(x: node.pos.x, y: node.pos.y + r + 9),
-                                anchor: .center
+                                at: CGPoint(x: node.pos.x + r + 5, y: node.pos.y),
+                                anchor: .leading
                             )
                         }
                     }
@@ -157,6 +157,7 @@ struct KnowledgeGraphView: View {
     private struct HubNode {
         let lang: String
         let pos: CGPoint
+        let radius: CGFloat
     }
 
     private struct SourceNodePos {
@@ -182,31 +183,34 @@ struct KnowledgeGraphView: View {
         var sourcePositions: [SourceNodePos] = []
         let hubX = size.width * 0.40
         let top: CGFloat = 22
-        let usableH = max(40, size.height - top - 30)  // the lowest label needs room too
+        let usableH = max(40, size.height - top * 2)
 
         // Every language gets a share of the height that matches its number of sources, so nothing piles up at the edges
         let slots = langs.map { CGFloat(max(1, byLang[$0]?.count ?? 0)) }
         let rowH = usableH / max(1, slots.reduce(0, +))
         let step = min(44, rowH)
-        let twoColumns = step < 30  // neighbouring labels would touch
+        let twoColumns = step < 22  // circles and names would touch
+        let hubStep = usableH / CGFloat(max(1, langs.count))
         var slotTop = top
+        var row = 0
 
         for (i, lang) in langs.enumerated() {
             let slotH = slots[i] * rowH
             let centerY = slotTop + slotH / 2
             slotTop += slotH
             let wobble = CGFloat(sin(now * 1.0 + Double(i))) * 2.0
-            hubs.append(HubNode(lang: lang, pos: CGPoint(x: hubX + wobble, y: centerY)))
+            hubs.append(HubNode(lang: lang, pos: CGPoint(x: hubX + wobble, y: top + (CGFloat(i) + 0.5) * hubStep), radius: min(12.5, hubStep / 2 - 1)))
 
             let group = byLang[lang] ?? []
             for (idx, item) in group.enumerated() {
-                let column: CGFloat = twoColumns ? (idx % 2 == 0 ? 0.60 : 0.84) : (item.wave == 2 ? 0.85 : 0.67)
+                let column: CGFloat = twoColumns ? (row % 2 == 0 ? 0.55 : 0.77) : (item.wave == 2 ? 0.77 : 0.62)
                 let jitterX: CGFloat = twoColumns ? 0 : (idx % 2 == 0 ? -14 : 14)
+                row += 1
                 let floatY = CGFloat(sin(now * 1.5 + Double(idx * 3))) * 2.0
                 sourcePositions.append(SourceNodePos(
                     item: item,
                     pos: CGPoint(
-                        x: min(size.width - 48, max(hubX + 44, size.width * column + jitterX)),
+                        x: min(size.width - 100, max(hubX + 44, size.width * column + jitterX)),
                         y: centerY + (CGFloat(idx) - CGFloat(group.count - 1) / 2) * step + floatY
                     ),
                     phase: Double(idx) * 0.27,
