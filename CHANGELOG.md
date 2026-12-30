@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5
+
+- **Clear reasons when a video is not downloaded:** the site cannot be reached from this network, access refused, not available in your country, removed, or its page could not be read. The full error goes to `~/Library/Logs/AliSpi/backend.log`.
+- **Source map:** sources are spread over the whole height, so circles and names no longer overlap in a large window.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.4
 
 - **YouTube limits:** when YouTube temporarily limits downloads, AliSpi stops asking it, moves on to other sites and says so, instead of "login required".

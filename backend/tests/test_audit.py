@@ -176,3 +176,20 @@ def test_gemini_answer_has_room_after_thinking_and_the_key_stays_out_of_the_addr
     assert asyncio.run(ask()) == "ok"
     assert "secret" not in str(seen[0].url) and seen[0].headers["x-goog-api-key"] == "secret"
     assert b'"maxOutputTokens":48' not in seen[0].content.replace(b" ", b"")
+
+
+@pytest.mark.parametrize(
+    ("message", "reason"),
+    [
+        ("ERROR: [x] 1: Unable to download webpage: [Errno 54] Connection reset by peer (caused by TransportError)", "unreachable"),
+        ("ERROR: [x] 1: Unable to download webpage: Failed to resolve 'x.kz' ([Errno 8] nodename nor servname provided)", "unreachable"),
+        ("ERROR: [x] 1: Unable to download webpage: Failed to perform, curl: (35) Recv failure", "unreachable"),
+        ("ERROR: unable to download video data: HTTP Error 403: Forbidden", "forbidden"),
+        ("ERROR: [x] 1: This video is not available in your country", "country"),
+        ("ERROR: [x] 1: Unable to download webpage: HTTP Error 404: Not Found", "gone"),
+        ("ERROR: [x] 1: Unable to extract title; please report this issue on https://github.com/yt-dlp", "changed"),
+        ("ERROR: something else", "error"),
+    ],
+)
+def test_failure_reason_says_what_happened(message, reason) -> None:
+    assert exporter._classify_failure(message) == reason and reason in exporter.VIDEO_FAILURES

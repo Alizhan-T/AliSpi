@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shutil
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from .models import CrawlResult, TargetLang
+
+log = logging.getLogger("uvicorn.error")
 
 
 def _safe_slug(text: str, max_len: int = 42) -> str:
@@ -82,8 +85,18 @@ VIDEO_FAILURES = {
     "limited": ("YouTube временно ограничил загрузки, попробуй позже", "YouTube is limiting downloads for now, try later"),
     "login": ("нужен вход на сайт", "login required"),
     "unsupported": ("сайт не поддерживается", "site not supported"),
+    "unreachable": ("сайт не открывается из этой сети", "the site cannot be reached from this network"),
+    "forbidden": ("сайт отказал в доступе", "the site refused access"),
+    "country": ("недоступно в твоей стране", "not available in your country"),
+    "gone": ("видео удалено или скрыто", "the video was removed or hidden"),
+    "changed": ("загрузчик не смог разобрать страницу сайта", "the downloader could not read the site's page"),
     "error": ("ошибка сайта или сети", "site or network error"),
 }
+_RETRY_AS_BROWSER = frozenset({"error", "forbidden", "changed", "unreachable"})
+_UNREACHABLE_RE = re.compile(
+    r"timed out|timeout|connection (?:reset|refused|aborted|closed)|failed to resolve|resolve host|name or service|nodename nor|"
+    r"network is unreachable|no route to host|certificate|\bssl|\btls|curl: \((?:6|7|28|35|56|60)\)|http error 451"
+)
 
 
 # Unfinished files, and separate streams that yt-dlp names "Title [id].f137.mp4" before merging
@@ -101,6 +114,16 @@ def _classify_failure(stderr: str) -> str:
         return "login"
     if "unsupported url" in low:
         return "unsupported"
+    if re.search(r"(?:your|this) (?:country|location|region)|geo.?restrict", low):
+        return "country"
+    if _UNREACHABLE_RE.search(low):
+        return "unreachable"
+    if "http error 403" in low:
+        return "forbidden"
+    if re.search(r"http error 4(?:04|10)|\b(?:removed|deleted|no longer available|unavailable|disabled)\b", low):
+        return "gone"
+    if re.search(r"unable to extract|no video formats|failed to parse", low):
+        return "changed"
     return "error"
 
 
@@ -268,7 +291,10 @@ async def _run_ytdlp_once(
         if proc.returncode == 0:
             # yt-dlp exits with 0 both when --match-filters rejects a video and when --max-filesize does
             return "no_space" if started else "live"
-        return _classify_failure("\n".join(errors))
+        reason = _classify_failure("\n".join(errors))
+        host = urllib.parse.urlparse(url).hostname
+        log.warning("Video from %s not downloaded (%s): %s", host, reason, " | ".join(errors)[-400:] or f"exit code {proc.returncode}")
+        return reason
     except Exception:
         return "error"
 
@@ -281,13 +307,13 @@ async def _download_video_mp4(
     referer: str = "",
     title: str = "",
 ) -> str | None:
-    """Download one video via yt-dlp, retrying once with browser TLS impersonation on generic site/HTTP errors."""
+    """Download one video via yt-dlp, retrying once the way a browser connects if the site did not answer properly."""
     if max_bytes <= 0:
         return "no_space"
     reason = await _run_ytdlp_once(
         url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=False, title=title
     )
-    if reason == "error":
+    if reason in _RETRY_AS_BROWSER:
         reason = await _run_ytdlp_once(
             url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=True, title=title
         )

@@ -177,35 +177,38 @@ struct KnowledgeGraphView: View {
         let activeLangs = Array(Set(client.expandedQueries.keys).union(Set(client.results.map(\.originalLang)))).sorted()
         let langs = activeLangs  // empty until a search starts
 
+        let byLang = Dictionary(grouping: client.results, by: \.originalLang)
         var hubs: [HubNode] = []
+        var sourcePositions: [SourceNodePos] = []
         let hubX = size.width * 0.40
-        let topPad: CGFloat = 30
-        let usableH = max(40, size.height - topPad * 2)
+        let top: CGFloat = 22
+        let usableH = max(40, size.height - top - 30)  // the lowest label needs room too
+
+        // Every language gets a share of the height that matches its number of sources, so nothing piles up at the edges
+        let slots = langs.map { CGFloat(max(1, byLang[$0]?.count ?? 0)) }
+        let rowH = usableH / max(1, slots.reduce(0, +))
+        let step = min(44, rowH)
+        let twoColumns = step < 30  // neighbouring labels would touch
+        var slotTop = top
 
         for (i, lang) in langs.enumerated() {
-            let frac = langs.count > 1 ? CGFloat(i) / CGFloat(langs.count - 1) : 0.5
+            let slotH = slots[i] * rowH
+            let centerY = slotTop + slotH / 2
+            slotTop += slotH
             let wobble = CGFloat(sin(now * 1.0 + Double(i))) * 2.0
-            hubs.append(HubNode(lang: lang, pos: CGPoint(x: hubX + wobble, y: topPad + frac * usableH)))
-        }
+            hubs.append(HubNode(lang: lang, pos: CGPoint(x: hubX + wobble, y: centerY)))
 
-        var byLang: [String: [CrawlResultItem]] = [:]
-        for item in client.results {
-            byLang[item.originalLang, default: []].append(item)
-        }
-
-        var sourcePositions: [SourceNodePos] = []
-        for hub in hubs {
-            let group = byLang[hub.lang] ?? []
+            let group = byLang[lang] ?? []
             for (idx, item) in group.enumerated() {
-                let colLayer: CGFloat = item.wave == 2 ? 0.85 : 0.67
-                let spread = CGFloat(idx - (group.count - 1) / 2) * 32
-                let jitterX = CGFloat((idx % 2 == 0 ? -1 : 1) * 14)
+                let column: CGFloat = twoColumns ? (idx % 2 == 0 ? 0.60 : 0.84) : (item.wave == 2 ? 0.85 : 0.67)
+                let jitterX: CGFloat = twoColumns ? 0 : (idx % 2 == 0 ? -14 : 14)
                 let floatY = CGFloat(sin(now * 1.5 + Double(idx * 3))) * 2.0
-                let px = min(size.width - 36, max(hubX + 44, size.width * colLayer + jitterX))
-                let py = min(size.height - 24, max(22, hub.pos.y + spread + floatY))
                 sourcePositions.append(SourceNodePos(
                     item: item,
-                    pos: CGPoint(x: px, y: py),
+                    pos: CGPoint(
+                        x: min(size.width - 48, max(hubX + 44, size.width * column + jitterX)),
+                        y: centerY + (CGFloat(idx) - CGFloat(group.count - 1) / 2) * step + floatY
+                    ),
                     phase: Double(idx) * 0.27,
                     isSelected: item.id == selectedResultId
                 ))
