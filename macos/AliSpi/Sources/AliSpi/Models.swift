@@ -38,6 +38,7 @@ enum TargetLang: String, Codable, CaseIterable {
 }
 
 enum HUDViewMode: String, CaseIterable {
+    case hunt = "HUNT"
     case split = "SPLIT"
     case results = "RESULTS"
     case compact = "COMPACT"

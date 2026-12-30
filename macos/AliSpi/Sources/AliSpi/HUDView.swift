@@ -10,7 +10,7 @@ struct HUDView: View {
     @State private var query: String = ""
     @State private var askInput: String = ""
     @State private var targetLang: TargetLang = .ru
-    @State private var viewMode: HUDViewMode = .split
+    @State private var viewMode: HUDViewMode = .hunt
     @State private var deepResearch: Bool = false
     @AppStorage("browserMode") private var browserMode: Bool = true
     @AppStorage("browserPages") private var browserPages: Int = 6
@@ -53,6 +53,8 @@ struct HUDView: View {
 
     private func modeTitle(_ mode: HUDViewMode) -> String {
         switch (mode, targetLang) {
+        case (.hunt, .ru): return "Охота"
+        case (.hunt, .en): return "Hunt"
         case (.split, .ru): return "Граф"
         case (.split, .en): return "Graph"
         case (.results, .ru): return "Список"
@@ -74,7 +76,20 @@ struct HUDView: View {
                     languageChipsBar
                 }
 
-                if viewMode == .split {
+                if viewMode == .hunt {
+                    LiveHuntSplitView(
+                        client: client,
+                        engine: engine,
+                        targetLang: targetLang,
+                        onQuickQuery: { q in
+                            query = q
+                            launchSearch()
+                        }
+                    )
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                    .frame(maxHeight: .infinity)
+                } else if viewMode == .split {
                     HStack(spacing: 10) {
                         KnowledgeGraphView(
                             client: client,
@@ -814,7 +829,7 @@ struct HUDView: View {
             if !client.results.isEmpty {
                 Button(targetLang == .ru ? "Открыть (\(client.results.count))" : "Open (\(client.results.count))") {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        viewMode = .split
+                        viewMode = .hunt
                     }
                 }
                 .font(.system(size: 12, weight: .semibold))
@@ -878,7 +893,7 @@ struct HUDView: View {
             launchSearch()
             return
         }
-        if viewMode == .results { viewMode = .split }
+        if viewMode == .results { viewMode = .hunt }
         client.askFollowUp(question: q, targetLang: targetLang)
     }
 }

@@ -53,16 +53,16 @@ struct SpiderEntity {
     var sniffTime: CGFloat = 0
     var legs: [SpiderLeg] = []
 
-    // #5 Shadow Recluse: ultra-skinny, long-legged matte-black predator proportions
+    // Razor-slender, long-legged predatory Shadow Recluse proportions
     static let legConfigs: [LegConfig] = [
-        LegConfig(side: -1, idx: 0, hipFwd:  6, hipSide: -3.0, restFwd:  46, restSide: -26, l1: 32, l2: 42, group: 0),
-        LegConfig(side:  1, idx: 0, hipFwd:  6, hipSide:  3.0, restFwd:  46, restSide:  26, l1: 32, l2: 42, group: 1),
-        LegConfig(side: -1, idx: 1, hipFwd:  2, hipSide: -3.5, restFwd:  16, restSide: -45, l1: 30, l2: 40, group: 1),
-        LegConfig(side:  1, idx: 1, hipFwd:  2, hipSide:  3.5, restFwd:  16, restSide:  45, l1: 30, l2: 40, group: 0),
-        LegConfig(side: -1, idx: 2, hipFwd: -2, hipSide: -3.5, restFwd: -16, restSide: -43, l1: 30, l2: 40, group: 0),
-        LegConfig(side:  1, idx: 2, hipFwd: -2, hipSide:  3.5, restFwd: -16, restSide:  43, l1: 30, l2: 40, group: 1),
-        LegConfig(side: -1, idx: 3, hipFwd: -6, hipSide: -3.0, restFwd: -44, restSide: -28, l1: 32, l2: 44, group: 1),
-        LegConfig(side:  1, idx: 3, hipFwd: -6, hipSide:  3.0, restFwd: -44, restSide:  28, l1: 32, l2: 44, group: 0),
+        LegConfig(side: -1, idx: 0, hipFwd:  7.5, hipSide: -2.2, restFwd:  66, restSide: -25, l1: 44, l2: 46, group: 0),
+        LegConfig(side:  1, idx: 0, hipFwd:  7.5, hipSide:  2.2, restFwd:  66, restSide:  25, l1: 44, l2: 46, group: 1),
+        LegConfig(side: -1, idx: 1, hipFwd:  3.0, hipSide: -2.8, restFwd:  24, restSide: -62, l1: 41, l2: 43, group: 1),
+        LegConfig(side:  1, idx: 1, hipFwd:  3.0, hipSide:  2.8, restFwd:  24, restSide:  62, l1: 41, l2: 43, group: 0),
+        LegConfig(side: -1, idx: 2, hipFwd: -2.0, hipSide: -2.8, restFwd: -20, restSide: -55, l1: 38, l2: 40, group: 0),
+        LegConfig(side:  1, idx: 2, hipFwd: -2.0, hipSide:  2.8, restFwd: -20, restSide:  55, l1: 38, l2: 40, group: 1),
+        LegConfig(side: -1, idx: 3, hipFwd: -6.5, hipSide: -2.2, restFwd: -62, restSide: -28, l1: 45, l2: 47, group: 1),
+        LegConfig(side:  1, idx: 3, hipFwd: -6.5, hipSide:  2.2, restFwd: -62, restSide:  28, l1: 45, l2: 47, group: 0),
     ]
 
     init(id: Int, start: CGPoint, scale: CGFloat, accentColor: Color) {
@@ -660,6 +660,10 @@ final class SpiderEngine: ObservableObject {
             let ideal = spiders[i].localToWorld(fwd: cfg.restFwd * s + lead, side: cfg.restSide * s)
 
             if spiders[i].legs[li].stepping {
+                // Track moving target so fast sprints never leave feet stretched behind
+                let trackBlend = min(1, dt * 20)
+                spiders[i].legs[li].targetPos.x += (ideal.x + spiders[i].vel.x * stepDur * 0.42 - spiders[i].legs[li].targetPos.x) * trackBlend
+                spiders[i].legs[li].targetPos.y += (ideal.y + spiders[i].vel.y * stepDur * 0.42 - spiders[i].legs[li].targetPos.y) * trackBlend
                 spiders[i].legs[li].stepT += dt / stepDur
                 if spiders[i].legs[li].stepT >= 1 {
                     spiders[i].legs[li].stepT = 1
@@ -678,7 +682,7 @@ final class SpiderEngine: ObservableObject {
                 let cur = spiders[i].legs[li].pos
                 let err = hypot(ideal.x - cur.x, ideal.y - cur.y)
                 let oppGroup = 1 - cfg.group
-                let canStep = steppingByGroup[oppGroup] == 0 || err > stepThreshold * 1.55
+                let canStep = steppingByGroup[oppGroup] == 0 || err > stepThreshold * 1.5
                 if err > stepThreshold && canStep {
                     spiders[i].legs[li].stepping = true
                     spiders[i].legs[li].stepT = 0
@@ -689,6 +693,19 @@ final class SpiderEngine: ObservableObject {
                     )
                     steppingByGroup[cfg.group] += 1
                 }
+            }
+
+            // Hard anatomical reach clamp so desktop spider legs never stretch behind
+            let hip = spiders[i].localToWorld(fwd: cfg.hipFwd * s, side: cfg.hipSide * s)
+            let maxReach = (cfg.l1 + cfg.l2) * s * 0.94
+            let rdx = spiders[i].legs[li].pos.x - hip.x
+            let rdy = spiders[i].legs[li].pos.y - hip.y
+            let rd = hypot(rdx, rdy)
+            if rd > maxReach {
+                spiders[i].legs[li].pos = CGPoint(
+                    x: hip.x + (rdx / rd) * maxReach,
+                    y: hip.y + (rdy / rd) * maxReach
+                )
             }
         }
     }

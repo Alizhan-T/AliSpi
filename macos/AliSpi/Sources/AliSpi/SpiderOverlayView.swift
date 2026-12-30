@@ -174,14 +174,14 @@ struct SpiderOverlayView: View {
             context.stroke(shadow, with: .color(.black.opacity(0.36)), style: StrokeStyle(lineWidth: 2.3 * s, lineCap: .round, lineJoin: .round))
 
             // Slender tapered obsidian femur
-            let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 1.85 * s, endHalfWidth: 1.1 * s)
+            let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 1.42 * s, endHalfWidth: 0.82 * s)
             context.fill(femurPoly, with: .color(Color(red: 0.035, green: 0.038, blue: 0.05)))
-            context.stroke(femurPoly, with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
+            context.stroke(femurPoly, with: .color(.white.opacity(0.40)), lineWidth: 0.58 * s)
 
             // Needle-thin tapered black tibia/tarsus claw
-            let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 1.05 * s, endHalfWidth: 0.18 * s)
+            let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 0.80 * s, endHalfWidth: 0.14 * s)
             context.fill(tibiaPoly, with: .color(Color(red: 0.045, green: 0.048, blue: 0.062)))
-            context.stroke(tibiaPoly, with: .color(.white.opacity(0.34)), lineWidth: 0.55 * s)
+            context.stroke(tibiaPoly, with: .color(.white.opacity(0.32)), lineWidth: 0.46 * s)
         }
 
         // Ultra-skinny Shadow Recluse body in local rotated space

@@ -23,6 +23,7 @@ final class CrawlerClient: ObservableObject {
     @Published var followupQuery: String = ""
     @Published var expandedQueries: [String: String] = [:]
     @Published var langHits: [String: Int] = [:]
+    @Published var discoveredTabs: [DiscoveredNodePayload] = []
     @Published var results: [CrawlResultItem] = []
     @Published var activeReading: LiveReadingSnapshot? = nil
     @Published var summary: String = ""
@@ -130,6 +131,7 @@ final class CrawlerClient: ObservableObject {
         if wsTask == nil || !isConnected { connect() }
 
         results.removeAll()
+        discoveredTabs.removeAll()
         expandedQueries.removeAll()
         langHits.removeAll()
         summary = ""
@@ -219,6 +221,7 @@ final class CrawlerClient: ObservableObject {
         expandedQueries.removeAll()
         langHits.removeAll()
         results.removeAll()
+        discoveredTabs.removeAll()
         activeReading = nil
         summary = ""
         lastAskAnswer = nil
@@ -350,6 +353,9 @@ final class CrawlerClient: ObservableObject {
                let nodeData = try? JSONSerialization.data(withJSONObject: nodeObj),
                let node = try? JSONDecoder().decode(DiscoveredNodePayload.self, from: nodeData) {
                 spiderEngine?.addDiscoveredNode(node)
+                if !discoveredTabs.contains(where: { $0.id == node.id || $0.url == node.url }) {
+                    discoveredTabs.append(node)
+                }
                 pushLog("• [W\(node.wave ?? 1)|\(node.lang)] \(node.source) — \(node.title.prefix(40))")
             }
 
@@ -364,6 +370,8 @@ final class CrawlerClient: ObservableObject {
             let excerpt = dict["excerpt"] as? String ?? ""
             let highlights = dict["highlights"] as? [String] ?? []
             let wave = dict["wave"] as? Int ?? 1
+            let resolvedURL = (dict["url"] as? String)
+                ?? discoveredTabs.first(where: { $0.id == id })?.url
             activeReading = LiveReadingSnapshot(
                 id: id,
                 source: source,
@@ -372,7 +380,7 @@ final class CrawlerClient: ObservableObject {
                 excerpt: excerpt,
                 highlights: highlights,
                 wave: wave,
-                url: nil
+                url: resolvedURL
             )
 
         case "node_captured":
@@ -380,6 +388,17 @@ final class CrawlerClient: ObservableObject {
                let resData = try? JSONSerialization.data(withJSONObject: resObj),
                let item = try? JSONDecoder().decode(CrawlResultItem.self, from: resData) {
                 spiderEngine?.markNodeCaptured(id: item.id)
+                if !discoveredTabs.contains(where: { $0.id == item.id || $0.url == item.url }) {
+                    discoveredTabs.append(DiscoveredNodePayload(
+                        id: item.id,
+                        type: item.type,
+                        lang: item.originalLang,
+                        source: item.source,
+                        url: item.url,
+                        title: item.translatedTitle,
+                        wave: item.wave
+                    ))
+                }
                 if !results.contains(where: { $0.id == item.id }) {
                     results.insert(item, at: 0)
                 }
