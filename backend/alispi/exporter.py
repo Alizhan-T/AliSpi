@@ -73,6 +73,9 @@ def _write_webloc(path: Path, url: str) -> None:
 START_SECONDS = 90  # to open the page and find the stream
 STALL_SECONDS = 300  # silence during a download, e.g. while a long video is being merged
 MAX_PARALLEL_DOWNLOADS = 4
+MAX_SHOWN_FAILURES = 4
+GIVE_UP_SECONDS = 300  # stop trying other sites when nothing has worked for this long
+QUICK_FAILURE_SECONDS = 12
 KEEP_FREE_BYTES = 2 * 1024**3  # never fill the disk completely
 PROGRESS_PREFIX = "ALISPI_PROGRESS"
 STARTED_MARK = "ALISPI_STARTED"
@@ -92,6 +95,8 @@ VIDEO_FAILURES = {
     "changed": ("загрузчик не смог разобрать страницу сайта", "the downloader could not read the site's page"),
     "error": ("ошибка сайта или сети", "site or network error"),
 }
+# After this many such failures the site's other videos are skipped; the last three may concern a single video
+_FAILURES_BEFORE_SKIP = {"limited": 1, "unreachable": 1, "forbidden": 2, "country": 2, "login": 2}
 _RETRY_AS_BROWSER = frozenset({"error", "forbidden", "changed", "unreachable"})
 _UNREACHABLE_RE = re.compile(
     r"timed out|timeout|connection (?:reset|refused|aborted|closed)|failed to resolve|resolve host|name or service|nodename nor|"
@@ -127,9 +132,19 @@ def _classify_failure(stderr: str) -> str:
     return "error"
 
 
-def _is_youtube(url: str) -> bool:
+def site_of(url: str) -> str:
+    """rt.example.com and www.example.com are the same site."""
     host = (urllib.parse.urlparse(url).hostname or "").lower()
-    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+    return "youtube.com" if host == "youtu.be" else ".".join(host.split(".")[-2:])
+
+
+def _shown_failures(failures: list[dict[str, str]]) -> list[dict[str, str]]:
+    """One line per site and reason, so that a long search does not end in a wall of text."""
+    groups: dict[tuple[str, str], list[dict[str, str]]] = {}
+    for failure in failures:
+        groups.setdefault((site_of(failure["url"]), failure["reason"]), []).append(failure)
+    lines = [same[0] if len(same) == 1 else {**same[0], "title": site} for (site, _), same in groups.items()]
+    return lines[:MAX_SHOWN_FAILURES]
 
 
 async def _kill_with_helpers(proc: asyncio.subprocess.Process) -> None:
@@ -282,7 +297,7 @@ async def _run_ytdlp_once(
                     saved = line
             await proc.wait()
         except asyncio.TimeoutError:
-            return "timeout"
+            return "timeout" if started else "unreachable"
         finally:
             if proc.returncode is None:  # stalled or the crawl was cancelled
                 await _kill_with_helpers(proc)
@@ -310,9 +325,12 @@ async def _download_video_mp4(
     """Download one video via yt-dlp, retrying once the way a browser connects if the site did not answer properly."""
     if max_bytes <= 0:
         return "no_space"
+    began = time.monotonic()
     reason = await _run_ytdlp_once(
         url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=False, title=title
     )
+    if reason == "unreachable" and time.monotonic() - began > QUICK_FAILURE_SECONDS:
+        return reason  # the site is silent, so waiting for it again is pointless
     if reason in _RETRY_AS_BROWSER:
         reason = await _run_ytdlp_once(
             url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=True, title=title
@@ -330,8 +348,12 @@ async def export_crawl_to_folder(
     download_videos: bool = True,
     max_video_downloads: int = 3,
     on_video: Callable[[int, int, float], Awaitable[None]] | None = None,
+    more_videos: Callable[[int, set[str]], Awaitable[list[CrawlResult]]] | None = None,
 ) -> dict[str, Any]:
-    """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s."""
+    """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s.
+
+    more_videos(missing, sites that failed) is asked for replacements while videos are still missing; they join `results`.
+    """
     out_dir = _unique_folder(base_dir, _clean_folder_name(query))
 
     articles_dir = out_dir / "articles"
@@ -342,27 +364,30 @@ async def export_crawl_to_folder(
         d.mkdir(parents=True, exist_ok=True)
 
     # 1. results.json
-    (out_dir / "results.json").write_text(
-        json.dumps(
-            {
-                "query": query,
-                "target_lang": target_lang,
-                "expanded_queries": expanded_queries,
-                "summary": summary,
-                "count": len(results),
-                "results": [r.model_dump() for r in results],
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+    def _write_json() -> None:
+        (out_dir / "results.json").write_text(
+            json.dumps(
+                {
+                    "query": query,
+                    "target_lang": target_lang,
+                    "expanded_queries": expanded_queries,
+                    "summary": summary,
+                    "count": len(results),
+                    "results": [r.model_dump() for r in results],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+    _write_json()
 
     # 2. Per-item organized notes, shortcuts & clone commands
     clone_lines: list[str] = ["#!/usr/bin/env bash", "set -e", ""]
     videos_to_download: list[CrawlResult] = []
 
-    for idx, r in enumerate(results, start=1):
+    def _write_notes(idx: int, r: CrawlResult) -> None:
         fname = f"{idx:02d}_{r.original_lang}_{_safe_slug(r.translated_title, 36)}"
         highlights_md = "\n".join(f"- {h}" for h in (r.highlights or []))
         note_md = (
@@ -404,6 +429,9 @@ async def export_crawl_to_folder(
             (articles_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
             _write_webloc(articles_dir / f"{fname}.webloc", r.url)
 
+    for number, result in enumerate(results, start=1):
+        _write_notes(number, result)
+
     if len(clone_lines) > 3:
         clone_script = github_dir / "clone_all.sh"
         clone_script.write_text("\n".join(clone_lines) + "\n", encoding="utf-8")
@@ -412,6 +440,8 @@ async def export_crawl_to_folder(
     # 3. Optional real MP4 downloads via yt-dlp (pulls backup candidates if earlier ones fail on blocked hosts)
     failures: list[dict[str, str]] = []
     goal = min(len(videos_to_download), max_video_downloads)
+    if goal and more_videos:
+        goal = max_video_downloads
     fractions: dict[int, float] = {}
     succeeded = 0
     best_progress = 0.0
@@ -425,9 +455,12 @@ async def export_crawl_to_folder(
             await on_video(succeeded, goal, best_progress)
 
     waiting = list(enumerate(videos_to_download))
+    sites_down: set[str] = set()
+    strikes: dict[str, int] = {}
+    last_success = time.monotonic()
 
     async def _download(index: int, r: CrawlResult) -> None:
-        nonlocal succeeded
+        nonlocal succeeded, last_success
         extra_kwargs: dict[str, Any] = {}
         if referer := str((r.extra or {}).get("referer") or ""):
             extra_kwargs["referer"] = referer
@@ -437,11 +470,15 @@ async def export_crawl_to_folder(
         if reason:
             label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
             failures.append({"title": r.translated_title, "url": r.url, "reason": label})
-            if reason == "limited":  # more attempts would only prolong the limit
-                waiting[:] = [item for item in waiting if not _is_youtube(item[1].url)]
+            site = site_of(r.url)
+            strikes[site] = strikes.get(site, 0) + 1
+            if strikes[site] >= _FAILURES_BEFORE_SKIP.get(reason, 99):
+                sites_down.add(site)
+                waiting[:] = [item for item in waiting if site_of(item[1].url) not in sites_down]
             await _report(index, 0.0)  # a backup takes this place
         else:
             succeeded += 1
+            last_success = time.monotonic()
             await _report(index, 1.0)
 
     if goal:
@@ -453,6 +490,16 @@ async def export_crawl_to_folder(
                 # Never start more than are still missing, so the user gets exactly the number they chose
                 while waiting and len(running) < min(MAX_PARALLEL_DOWNLOADS, goal - succeeded):
                     running.add(asyncio.create_task(_download(*waiting.pop(0))))
+                missing = goal - succeeded - len(running)
+                if missing > 0 and not waiting and more_videos and time.monotonic() - last_success < GIVE_UP_SECONDS:
+                    found = await more_videos(missing, sites_down)
+                    if not found:
+                        more_videos = None
+                    for result in found:
+                        results.append(result)
+                        _write_notes(len(results), result)
+                        waiting.append((len(results) + len(videos_to_download), result))
+                    continue
                 if not running:
                     break
                 done, running = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
@@ -468,6 +515,7 @@ async def export_crawl_to_folder(
         if on_video:
             await on_video(succeeded, goal, 1.0)
     downloaded_count = succeeded
+    _write_json()
 
     # 4. Top-level SUMMARY.md
     lines = [
@@ -501,5 +549,5 @@ async def export_crawl_to_folder(
         "files_saved": len(results),
         "videos_downloaded": downloaded_count,
         # With enough backups a failed candidate is not a problem worth showing
-        "video_failures": failures if succeeded < goal else [],
+        "video_failures": _shown_failures(failures) if succeeded < goal else [],
     }

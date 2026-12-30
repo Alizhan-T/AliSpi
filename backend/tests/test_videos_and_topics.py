@@ -22,7 +22,7 @@ def _video(i: int) -> CrawlResult:
     )
 
 
-@pytest.mark.parametrize(("limit", "broken", "started", "shown"), [(3, 0, 3, 0), (3, 2, 5, 0), (1, 0, 1, 0), (6, 2, 7, 2)])
+@pytest.mark.parametrize(("limit", "broken", "started", "shown"), [(3, 0, 3, 0), (3, 2, 5, 0), (1, 0, 1, 0), (6, 2, 7, 1)])
 def test_downloads_exactly_the_chosen_number(monkeypatch, tmp_path, limit, broken, started, shown) -> None:
     calls: list[str] = []
     parts: list[float] = []

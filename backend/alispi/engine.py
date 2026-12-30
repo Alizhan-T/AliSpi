@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 
 from .config import RuntimeConfig
-from .exporter import export_crawl_to_folder
+from .exporter import export_crawl_to_folder, site_of
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .relevance import detect_lang, is_relevant, resolve_languages, score
 from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
@@ -23,10 +23,12 @@ from .sources.fetcher import fetch_page_excerpt, fetch_page_videos
 from .sources.forums import search_forums
 from .sources.github import enrich_github_readme, search_github
 from .sources.papers import search_papers
-from .sources.video import enrich_youtube_transcript, search_youtube
+from .sources.video import enrich_youtube_transcript, search_other_sites, search_youtube
 from .sources.web import search_web_multilingual
 from .topics import ALL_SOURCES, classify, fitting_sources, is_tech_community
 from .translator import TranslatorSynthesizer, extract_highlights
+
+MAX_OTHER_VIDEOS = 20  # how many more videos to try when the first ones could not be downloaded
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -341,6 +343,46 @@ class CrawlEngine:
                 overflow.append(cand)
         return (diverse + overflow)[:needed]
 
+    async def _find_other_videos(
+        self, client: httpx.AsyncClient, expanded: dict[str, str], known: list[CrawlResult], blocked: set[str]
+    ) -> list[RawCandidate]:
+        """Relevant videos from sites that have not failed yet, best first and alternating between sites."""
+        seen = {r.url for r in known}
+        videos, pages = await search_other_sites(self.cfg, expanded)
+        extra_blocked = set(self.cfg.blocked_domains)
+
+        def _fits(cand: RawCandidate) -> bool:
+            return (
+                cand.url not in seen
+                and site_of(cand.url) not in blocked
+                and is_relevant(cand, expanded, set(expanded))
+                and is_safe_candidate(
+                    cand.url, cand.title, cand.snippet, extra_blocked_domains=extra_blocked, safe_search=self.cfg.safe_search
+                )
+            )
+
+        found = [c for c in videos if _fits(c)]
+        if len({site_of(c.url) for c in found}) < 4:
+            parents = [
+                CrawlResult(
+                    id=p.id, type="article", original_lang=p.lang, target_lang="en", source=p.source, url=p.url,
+                    original_title=p.title, original_snippet=p.snippet, translated_title=p.title, translated_snippet=p.snippet,
+                )
+                for p in pages
+                if _fits(p)
+            ]
+            inside = await self._extract_videos_from_articles(client, parents, needed=16, seen_urls=seen, expanded=expanded)
+            found += [c for c in inside if site_of(c.url) not in blocked]
+        found.sort(key=lambda c: score(c, expanded), reverse=True)
+        turn: dict[str, int] = {}
+        order: dict[str, int] = {}
+        for cand in found:
+            site = site_of(cand.url)
+            order.setdefault(cand.url, turn.get(site, 0))
+            turn[site] = turn.get(site, 0) + 1
+        unique = list({c.url: c for c in found}.values())
+        return sorted(unique, key=lambda c: order[c.url])[:MAX_OTHER_VIDEOS]
+
     async def _run_browser(
         self,
         client: httpx.AsyncClient,
@@ -428,6 +470,20 @@ class CrawlEngine:
                     + (" (downloading MP4...)" if req.download_videos else "")
                 ),
             })
+            others: list[RawCandidate] | None = None
+
+            async def _more_videos(missing: int, blocked: set[str]) -> list[CrawlResult]:
+                nonlocal others
+                if others is None:
+                    await send({
+                        "event": "log",
+                        "message": "Ищу видео на других сайтах..." if req.target_lang == "ru" else "Looking for videos on other sites...",
+                    })
+                    others = await self._find_other_videos(translator.client, expanded, all_results, blocked)
+                others = [c for c in others if site_of(c.url) not in blocked]
+                batch, others = others[: missing + 1], others[missing + 1 :]
+                return await self._crawl_candidates(translator.client, translator, batch, req, send)
+
             try:
                 exp = await export_crawl_to_folder(
                     base_dir=Path(self.cfg.export_dir),
@@ -439,7 +495,9 @@ class CrawlEngine:
                     download_videos=req.download_videos,
                     max_video_downloads=req.max_videos,
                     on_video=lambda done, total, part: progress.report("video", done, total, part=part),
+                    more_videos=_more_videos,
                 )
+                session_memory.save(session_id, all_results)  # now with the videos found on other sites
                 video_failures = exp["video_failures"]
                 export_path = exp["export_path"]
                 videos_downloaded = exp["videos_downloaded"]

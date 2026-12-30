@@ -14,6 +14,8 @@ from ddgs import DDGS
 from ..config import RuntimeConfig
 from ..models import RawCandidate
 from ..safety import has_adult_intent
+from .browser import normalize_video_url
+from .web import DDG_REGIONS, _ddgs_text_sync
 
 YT_LANG_HEADERS = {
     "EN": "en-US,en;q=0.9",
@@ -150,6 +152,58 @@ async def _search_ddgs_videos(
         )
         if len(out) >= limit:
             break
+    return out
+
+
+_VIDEO_WORD = {"RU": "видео", "EN": "video"}
+_OTHER_VIDEO_SITES = {"RU": ("rutube.ru", "vkvideo.ru"), "EN": ("dailymotion.com", "vimeo.com")}
+
+
+async def search_other_sites(cfg: RuntimeConfig, expanded_queries: dict[str, str]) -> tuple[list[RawCandidate], list[RawCandidate]]:
+    """A wider search for when the first videos could not be downloaded: (videos outside YouTube, pages that may hold one)."""
+    adult = cfg.safe_search == "off"
+    safe = {"strict": "on", "moderate": "moderate"}.get(cfg.safe_search, "off")
+    tasks: list = []
+    for lang, query in list(expanded_queries.items())[:2]:
+        tasks.append(_search_ddgs_videos(lang, query, limit=40, safe_search=cfg.safe_search, skip_yt_family=True))
+        texts = [f"{query} {_VIDEO_WORD.get(lang, 'video')}"]
+        if not adult:
+            texts += [f"{query} site:{site}" for site in _OTHER_VIDEO_SITES.get(lang, ())]
+        tasks += [_search_ddgs_pages(lang, text, safe) for text in texts]
+    batches = await asyncio.gather(*tasks, return_exceptions=True)
+    videos: list[RawCandidate] = []
+    pages: list[RawCandidate] = []
+    seen: set[str] = set()
+    for cand in (c for batch in batches if isinstance(batch, list) for c in batch):
+        host = urllib.parse.urlparse(cand.url).netloc.lower()
+        if cand.url in seen or any(h in host for h in ("youtube.", "youtu.be", "wikipedia.org")):
+            continue
+        seen.add(cand.url)
+        (videos if cand.type == "video" else pages).append(cand)
+    return videos, pages
+
+
+async def _search_ddgs_pages(lang: str, text: str, safesearch: str) -> list[RawCandidate]:
+    rows = await asyncio.to_thread(_ddgs_text_sync, text, DDG_REGIONS.get(lang, "wt-wt"), safesearch, 25)
+    out: list[RawCandidate] = []
+    for row in rows:
+        url, title = (row.get("href") or "").strip(), (row.get("title") or "").strip()
+        if not url.startswith("http") or not title:
+            continue
+        video = normalize_video_url(url)
+        host = urllib.parse.urlparse(url).netloc.lower().removeprefix("www.")
+        out.append(
+            RawCandidate(
+                id="vm-" + hashlib.md5(url.encode()).hexdigest()[:8],
+                type="video" if video else "article",
+                lang=lang,
+                source=host,
+                url=video or url,
+                title=title,
+                snippet=(row.get("body") or title).strip(),
+                meta=f"Video · {host}",
+            )
+        )
     return out
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6
+
+- **If a site does not open, AliSpi goes to the next one:** when videos cannot be downloaded, it searches other sites and keeps trying until it has the number you chose. A site that is blocked, unreachable or limiting downloads is skipped at once.
+- Failures are listed once per site.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.5
 
 - **Clear reasons when a video is not downloaded:** the site cannot be reached from this network, access refused, not available in your country, removed, or its page could not be read. The full error goes to `~/Library/Logs/AliSpi/backend.log`.

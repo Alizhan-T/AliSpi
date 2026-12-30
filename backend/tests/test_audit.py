@@ -193,3 +193,72 @@ def test_gemini_answer_has_room_after_thinking_and_the_key_stays_out_of_the_addr
 )
 def test_failure_reason_says_what_happened(message, reason) -> None:
     assert exporter._classify_failure(message) == reason and reason in exporter.VIDEO_FAILURES
+
+
+def _result(url: str) -> CrawlResult:
+    return CrawlResult(
+        id=url, type="video", original_lang="RU", target_lang="ru", source="x", url=url,
+        original_title=url, original_snippet="", translated_title=url, translated_snippet="",
+    )
+
+
+def test_goes_from_site_to_site_until_enough_videos_are_saved(monkeypatch, tmp_path) -> None:
+    calls: list[str] = []
+    asked: list[tuple[int, set[str]]] = []
+    batches = [["https://c.kz/1", "https://d.kz/1"], ["https://e.kz/1", "https://f.kz/1"], ["https://g.kz/1"]]
+
+    async def fake(url, *_args, **_kwargs):
+        calls.append(url)
+        await asyncio.sleep(0.01)
+        return None if exporter.site_of(url) in ("d.kz", "f.kz") else "unreachable"
+
+    async def more(missing: int, down: set[str]) -> list[CrawlResult]:
+        asked.append((missing, set(down)))
+        return [_result(u) for u in batches.pop(0)]
+
+    monkeypatch.setattr(exporter, "_download_video_mp4", fake)
+    results = [_result("https://www.a.kz/1"), _result("https://ru.a.kz/2"), _result("https://a.kz/3"), _result("https://b.kz/1")]
+    info = asyncio.run(exporter.export_crawl_to_folder(tmp_path, "q", "ru", {}, "s", results, max_video_downloads=2, more_videos=more))
+    assert info["videos_downloaded"] == 2 and not info["video_failures"]
+    assert "https://a.kz/3" not in calls  # the site has already proved unreachable
+    assert asked[0][1] >= {"a.kz"} and len(batches) == 1
+    assert len(results) == 8 and info["files_saved"] == 8
+
+
+def test_more_sites_are_not_searched_while_there_is_a_queue(monkeypatch, tmp_path) -> None:
+    async def fake(url, *_args, **_kwargs):
+        await asyncio.sleep(0.01)
+        return None
+
+    async def more(*_args):
+        raise AssertionError("not needed")
+
+    monkeypatch.setattr(exporter, "_download_video_mp4", fake)
+    videos = [_result(f"https://a.kz/{i}") for i in range(8)]
+    info = asyncio.run(exporter.export_crawl_to_folder(tmp_path, "q", "ru", {}, "s", videos, max_video_downloads=8, more_videos=more))
+    assert info["videos_downloaded"] == 8
+
+
+def test_failures_are_shown_once_per_site() -> None:
+    failures = [{"title": f"t{i}", "url": f"https://www.a.kz/{i}", "reason": "r"} for i in range(5)]
+    failures += [{"title": "one", "url": "https://b.kz/1", "reason": "r"}]
+    assert [f["title"] for f in exporter._shown_failures(failures)] == ["a.kz", "one"]
+
+
+def test_other_sites_are_relevant_safe_and_take_turns(monkeypatch) -> None:
+    import alispi.engine as eng
+    from alispi.models import RawCandidate
+
+    def cand(url: str, title: str = "Смешные котики") -> RawCandidate:
+        return RawCandidate(id=url, type="video", lang="RU", source="x", url=url, title=title)
+
+    async def search(_cfg, _queries):
+        return [
+            cand("https://a.kz/1"), cand("https://a.kz/2"), cand("https://down.kz/1"), cand("https://b.kz/1"),
+            cand("https://c.kz/1", "Ремонт двигателя"), cand("https://pornhub.com/1"), cand("https://d.kz/1"), cand("https://e.kz/1"),
+        ], []
+
+    monkeypatch.setattr(eng, "search_other_sites", search)
+    engine = CrawlEngine(RuntimeConfig(safe_search="strict"))
+    found = asyncio.run(engine._find_other_videos(None, {"RU": "котики"}, [_result("https://e.kz/1")], {"down.kz"}))
+    assert [c.url for c in found] == ["https://a.kz/1", "https://b.kz/1", "https://d.kz/1", "https://a.kz/2"]
