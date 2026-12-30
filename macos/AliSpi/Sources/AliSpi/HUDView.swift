@@ -24,6 +24,7 @@ struct HUDView: View {
     @State private var showSettings: Bool = false
     @State private var expandedOrigIds: Set<String> = []
     @State private var copiedId: String? = nil
+    @State private var showLaunchIntro: Bool = true
 
     @State private var modeBeforeBrowserSearch: HUDViewMode? = nil
 
@@ -112,6 +113,14 @@ struct HUDView: View {
             }
             .ignoresSafeArea()  // continue under the title bar
         )
+        .overlay {
+            if showLaunchIntro {
+                LaunchIntroOverlay {
+                    showLaunchIntro = false
+                }
+                .ignoresSafeArea()
+            }
+        }
         .onChange(of: viewMode) { _, mode in onCompactChange(mode == .compact) }
         .onChange(of: client.browsersOpen) { _, open in
             if !open { restoreModeAfterBrowserSearch() }
