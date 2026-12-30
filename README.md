@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <a href="#preview">Preview</a> •
   <a href="#download--install">Download</a> •
   <a href="#features">Features</a> •
   <a href="#browser-mode">Browser Mode</a> •
@@ -32,6 +33,27 @@
 **AliSpi** is an open-source local research client for macOS (`SwiftUI` + `AppKit` + async `FastAPI` backend). Enter any query and an articulated matte-black **8-legged IK spider** (or a **Swarm ×3**) hunts across the multilingual web, grows a live **Knowledge Graph**, highlights key passages in a **Live Reader**, translates findings into **Russian or English**, and exports an organized research folder with Markdown notes, `.webloc` shortcuts, and **up to 720p MP4 videos**.
 
 Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required — and optionally upgrades with your own keys (**BYOK**: Gemini, OpenAI, OpenRouter, Ollama, GitHub Token, SearXNG, Tavily).
+
+---
+
+## Preview
+
+<div align="center">
+  <img src="docs/media/demo.gif" alt="AliSpi Launch Intro and Live Hunt Demo" width="900" />
+  <br />
+  <sub>
+    Silk Tension launch intro → live multilingual search → Knowledge Graph, Live Reader highlights &amp; Shadow Recluse spider overlay ·
+    <a href="docs/media/demo.mp4">Watch HD MP4 (30fps, 1280px)</a>
+  </sub>
+</div>
+
+<br />
+
+| Knowledge Graph & Live Reader | Translated List View & Filters |
+| :---: | :---: |
+| <img src="docs/media/graph-and-reader.png" alt="AliSpi Knowledge Graph and Live Reader" width="460" /> | <img src="docs/media/list-view.png" alt="AliSpi List View with Spider Overlay" width="460" /> |
+| **Silk Tension Launch Intro (120fps)** | **Options Popover (1–20 MP4, Swarm ×3, Browser Mode)** |
+| <img src="docs/media/launch-intro.png" alt="AliSpi Silk Tension Launch Intro" width="460" /> | <img src="docs/media/options-popover.png" alt="AliSpi Options Popover" width="460" /> |
 
 ---
 
