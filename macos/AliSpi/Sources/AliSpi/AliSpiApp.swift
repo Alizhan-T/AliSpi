@@ -41,7 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupMenuBar()
 
         showMainWindow()
-        spiderEngine.standBy()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.spiderEngine.appearAfterIntro()
+        }
 
         Task {
             await backendLauncher.ensureRunning()

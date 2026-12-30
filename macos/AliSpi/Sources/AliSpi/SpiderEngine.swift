@@ -180,6 +180,7 @@ final class SpiderEngine: ObservableObject {
     private var nodeSpawnCounter: Int = 0
     private var crawling: Bool = false
     private var idleTime: CGFloat = 0
+    private var finishedTime: CGFloat = 0
     private var cursorTimer: Timer?
     private var lastMouse: CGPoint = .zero
     private var screenFrame: CGRect = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
@@ -199,7 +200,7 @@ final class SpiderEngine: ObservableObject {
     }
 
     private var isSettled: Bool {
-        guard !crawling, !isActive, ripples.isEmpty, packets.isEmpty, particles.isEmpty else { return false }
+        guard !crawling, !isActive, nodes.isEmpty, ripples.isEmpty, packets.isEmpty, particles.isEmpty else { return false }
         return spiders.allSatisfy { spider in
             spider.mode == .hidden
                 || (spider.mode == .patrol && hypot(spider.vel.x, spider.vel.y) < 2 && !spider.legs.contains { $0.stepping })
@@ -265,6 +266,12 @@ final class SpiderEngine: ObservableObject {
             spiders[i].emergeProgress = 0
             spiders[i].resetFeet()
         }
+    }
+
+    /// Called once at launch, after the intro, unless a search has already started.
+    func appearAfterIntro() {
+        startCursorWatch()
+        if spiders.isEmpty { standBy() }
     }
 
     /// Waiting for orders: clear the hunt and let the spider walk after the cursor.
@@ -411,8 +418,14 @@ final class SpiderEngine: ObservableObject {
         let wantOpen: CGFloat = isActive ? 1.0 : (crawling ? 0.22 : 0.0)  // no portal while nothing is being hunted
         nestOpen += (wantOpen - nestOpen) * min(1, rawDt * 4.5)
 
+        // The finds stay for a moment after the search, then make way for the results
+        let finished = !crawling && !nodes.isEmpty && !nodes.contains { $0.state != .captured }
+        finishedTime = finished ? finishedTime + rawDt : 0
+        let clearingNodes = finishedTime > 2
+        if clearingNodes && nodes.allSatisfy({ $0.appearT <= 0.02 }) { nodes.removeAll() }
+
         for i in nodes.indices {
-            nodes[i].appearT = min(1, nodes[i].appearT + rawDt * 4.5)
+            nodes[i].appearT = clearingNodes ? max(0, nodes[i].appearT - rawDt * 2.5) : min(1, nodes[i].appearT + rawDt * 4.5)
             // Relax node back toward basePos after being shaken by predator strike
             nodes[i].pos.x += (nodes[i].basePos.x - nodes[i].pos.x) * min(1, rawDt * 8)
             nodes[i].pos.y += (nodes[i].basePos.y - nodes[i].pos.y) * min(1, rawDt * 8)
