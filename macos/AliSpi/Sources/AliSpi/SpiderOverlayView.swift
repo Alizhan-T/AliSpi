@@ -12,9 +12,11 @@ struct SpiderOverlayView: View {
 
                 guard engine.overlayEnabled else { return }
                 // One spider at a time; it returns to the desktop when the window is hidden or another app is in front
-                if engine.huntsInWindow && NSApp.keyWindow != nil { return }
+                if engine.windowStage != nil && NSApp.keyWindow != nil { return }
                 let portal = engine.portalPoint
 
+                let showsFinds = !(engine.windowCoversDesktop && NSApp.keyWindow != nil)
+                if showsFinds {
                 // 1. Tensioned silk web tethers from portal to active/captured prey nodes
                 for node in engine.nodes where node.state == .captured || node.state == .crawling {
                     let col = engine.colorFor(node.type)
@@ -61,6 +63,8 @@ struct SpiderOverlayView: View {
                     let py = pk.from.y + (pk.to.y - pk.from.y) * pk.t
                     context.fill(Path(ellipseIn: CGRect(x: px - 6, y: py - 6, width: 12, height: 12)), with: .color(pk.color.opacity(0.35)))
                     context.fill(Path(ellipseIn: CGRect(x: px - 2.8, y: py - 2.8, width: 5.6, height: 5.6)), with: .color(.white))
+                }
+
                 }
 
                 // 6. Spark particles
@@ -136,7 +140,8 @@ struct SpiderOverlayView: View {
     /// #5 Shadow Recluse — ultra-skinny matte-black organic predator with realistic drop shadows and 2 sharp crimson eyes.
     private func drawPredatorSpider(context: inout GraphicsContext, spider: SpiderEntity, portal: CGPoint, now: TimeInterval) {
         let s = spider.scale
-        let crimson = Color(red: 1.0, green: 0.17, blue: 0.33)
+        let crimson = engine.style.accent
+        let rim = engine.style.tinted((1, 1, 1), by: 0.6)
 
         // Hairline organic silk dragline back to portal (not while strolling after the cursor)
         if spider.mode != .patrol || !engine.followCursor {
@@ -178,13 +183,13 @@ struct SpiderOverlayView: View {
 
             // Slender tapered obsidian femur
             let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 1.42 * s, endHalfWidth: 0.82 * s)
-            context.fill(femurPoly, with: .color(Color(red: 0.035, green: 0.038, blue: 0.05)))
-            context.stroke(femurPoly, with: .color(.white.opacity(0.40)), lineWidth: 0.58 * s)
+            context.fill(femurPoly, with: .color(engine.style.tinted((0.035, 0.038, 0.05), by: 0.5)))
+            context.stroke(femurPoly, with: .color(rim.opacity(0.40)), lineWidth: 0.58 * s)
 
             // Needle-thin tapered black tibia/tarsus claw
             let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 0.80 * s, endHalfWidth: 0.14 * s)
-            context.fill(tibiaPoly, with: .color(Color(red: 0.045, green: 0.048, blue: 0.062)))
-            context.stroke(tibiaPoly, with: .color(.white.opacity(0.32)), lineWidth: 0.46 * s)
+            context.fill(tibiaPoly, with: .color(engine.style.tinted((0.045, 0.048, 0.062), by: 0.45)))
+            context.stroke(tibiaPoly, with: .color(rim.opacity(0.32)), lineWidth: 0.46 * s)
         }
 
         // Ultra-skinny Shadow Recluse body in local rotated space
@@ -226,12 +231,12 @@ struct SpiderOverlayView: View {
                 width: (17.6 + breath * 0.4) * s,
                 height: (8.8 + breath * 0.3) * s
             )
-            layerCtx.fill(Path(ellipseIn: abdRect), with: .color(Color(red: 0.032, green: 0.035, blue: 0.048)))
+            layerCtx.fill(Path(ellipseIn: abdRect), with: .color(engine.style.tinted((0.032, 0.035, 0.048), by: 0.42)))
             layerCtx.stroke(Path(ellipseIn: abdRect), with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
 
             // Narrow matte-black violin cephalothorax
             let headRect = CGRect(x: -3.7 * s, y: -4.1 * s, width: 12.4 * s, height: 8.2 * s)
-            layerCtx.fill(Path(ellipseIn: headRect), with: .color(Color(red: 0.038, green: 0.042, blue: 0.056)))
+            layerCtx.fill(Path(ellipseIn: headRect), with: .color(engine.style.tinted((0.038, 0.042, 0.056), by: 0.42)))
             layerCtx.stroke(Path(ellipseIn: headRect), with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
 
             // ONLY 2 razor-sharp glowing crimson hunter eyes (pure Apple minimalism + terrifying realism)

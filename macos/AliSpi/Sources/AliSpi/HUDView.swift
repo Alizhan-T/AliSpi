@@ -432,6 +432,24 @@ struct HUDView: View {
                 .frame(width: 120)
             }
 
+            HStack(spacing: 7) {
+                Text(targetLang == .ru ? "Цвет паука" : "Spider colour")
+                    .font(.system(size: 13))
+                Spacer()
+                ForEach(SpiderStyle.allCases) { style in
+                    Button { engine.style = style } label: {
+                        Circle()
+                            .fill(style.swatch)
+                            .overlay(Circle().fill(style.accent).frame(width: 6, height: 6))
+                            .frame(width: 19, height: 19)
+                            .overlay(Circle().strokeBorder(.white.opacity(engine.style == style ? 0.95 : 0.22), lineWidth: engine.style == style ? 2 : 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help(style.title(ru: targetLang == .ru))
+                    .accessibilityLabel(style.title(ru: targetLang == .ru))
+                }
+            }
+
             Divider().opacity(0.25)
 
             Toggle(targetLang == .ru ? "Сохранять в папку на Рабочий стол" : "Auto-save folder to Desktop", isOn: $saveToFolder)

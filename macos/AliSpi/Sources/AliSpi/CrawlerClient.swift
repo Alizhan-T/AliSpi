@@ -447,6 +447,7 @@ final class CrawlerClient: ObservableObject {
                 saveError: dict["save_error"] as? String ?? "",
                 seconds: elapsed
             )
+            BrainMemory.shared.remember(results)
             NSSound(named: "Glass")?.play()
             NSApp.requestUserAttention(.informationalRequest)
             let lang = spiderEngine?.targetLang ?? .ru

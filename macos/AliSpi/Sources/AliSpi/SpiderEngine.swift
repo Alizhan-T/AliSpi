@@ -152,8 +152,23 @@ final class SpiderEngine: ObservableObject {
     @Published var overlayEnabled: Bool = true
     @Published var swarmMode: Bool = false
     @Published var isActive: Bool = false
-    /// The hunt is being shown inside the window, so the desktop web would only cover it.
-    @Published var huntsInWindow: Bool = false
+    /// The view inside the window that shows its own spider now; the desktop web would only cover it.
+    @Published var windowStage: String?
+    @Published var style: SpiderStyle = SpiderStyle(rawValue: UserDefaults.standard.string(forKey: "spiderStyle") ?? "") ?? .obsidian {
+        didSet {
+            UserDefaults.standard.set(style.rawValue, forKey: "spiderStyle")
+            wake()
+        }
+    }
+    /// In a window this large there is no free desktop around it, so finds are not drawn over its controls.
+    var windowCoversDesktop: Bool {
+        hudRect.width * hudRect.height > screenSize.width * screenSize.height * 0.72
+    }
+
+    /// Only the view that holds the stage may give it back: a new view appears before the old one is gone.
+    func leaveWindowStage(_ name: String) {
+        if windowStage == name { windowStage = nil }
+    }
     @Published var speedMultiplier: CGFloat = 1.0
     @Published var followCursor: Bool = UserDefaults.standard.object(forKey: "followCursor") as? Bool ?? true {
         didSet {
@@ -785,10 +800,18 @@ final class SpiderEngine: ObservableObject {
             }
         }
 
-        let onLeft = index % 2 == 0
-        let x = onLeft ? max(margin, hudRect.minX - 90) : min(screenSize.width - margin, hudRect.maxX + 90)
-        let y = min(max(115, 130 + CGFloat(index % 7) * 95), screenSize.height - 95)
-        return CGPoint(x: x, y: y)
+        // Little room around the window: scatter over the whole screen, as far from the other finds as possible
+        var best = CGPoint(x: screenSize.width / 2, y: screenSize.height / 2)
+        var bestGap: CGFloat = -1
+        for _ in 0..<24 {
+            let candidate = CGPoint(
+                x: CGFloat.random(in: margin...max(margin, screenSize.width - margin)),
+                y: CGFloat.random(in: 95...max(95, screenSize.height - 95))
+            )
+            let gap = nodes.map { hypot($0.pos.x - candidate.x, $0.pos.y - candidate.y) }.min() ?? .infinity
+            if gap > bestGap { (best, bestGap) = (candidate, gap) }
+        }
+        return best
     }
 
     func colorFor(_ type: SourceType) -> Color {

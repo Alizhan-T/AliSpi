@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.9
+
+- **The graph is now the spider's living brain:** finds are scattered in clusters by kind, better matches are larger, and the dots around a find show how much text it brought. The spider walks from one to the next and leaves silk behind, while the view moves closer to what it is reading. Point at a find to call the spider and see what is there.
+- **Past searches stay as distant constellations.** Only the number of finds is remembered, never the queries.
+- **Spider colours:** seven to choose from in Options.
+- **Hunt view:** ticks beside the scroll bar show where the marked passages are, with a counter of finds. When a site does not open, a banner says that you are looking at saved text.
+- Finds on the desktop no longer line up in two columns when the window is large, and do not cover its controls.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.8
 
 - **Age question on sites:** once you have confirmed being 18 or older in Options, AliSpi answers a plain "Are you 18?" itself, in the Hunt view and in Browser Mode. Checks by document, face or card, dates of birth and sign-ins are left to you.
