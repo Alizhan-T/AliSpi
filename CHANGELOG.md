@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2
+
+- **Choose how many videos to download:** from 1 to 20 in Options. AliSpi downloads exactly that many and replaces a failed video with the next match.
+- **Better understanding of queries:** research papers lead when you look for articles, essays or coursework; videos lead when you ask for videos; crypto and other topics get news, sites and discussions.
+- **Adult content (18+)** is off by default. It can be unlocked after an age confirmation and applies only to queries that explicitly ask for it. Queries and results involving minors or missing consent are always blocked.
+- **The spider keeps searching:** it prowls across the screen until everything is found and downloaded, instead of going home.
+- New launch animation, and result folders are named after the query.
+- News articles and music are no longer mistaken for videos, and unrelated videos linked from pages are skipped.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.1
 
 - **A regular macOS window:** close, minimize and full-screen buttons, free resizing, and it no longer stays on top of other apps. The size and position are remembered.

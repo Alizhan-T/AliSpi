@@ -148,7 +148,7 @@ def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
     info = asyncio.run(exporter.export_crawl_to_folder(tmp_path, "q", "ru", {}, "s", videos, on_video=on_video))
     assert info["videos_downloaded"] == 1
     assert info["video_failures"] == [{"title": "big", "url": "https://x.kz/big", "reason": "не хватает места на диске"}]
-    assert steps[0] == (0, 2, 0.0) and steps[-1] == (2, 2, 1.0)
+    assert steps[0] == (0, 2, 0.0) and steps[-1] == (1, 2, 1.0)  # one of two was saved
     assert [s[2] for s in steps] == sorted(s[2] for s in steps)
     assert exporter._progress_fraction("ALISPI_PROGRESS 50 NA 200.0") == 0.25
     assert exporter._progress_fraction("ALISPI_PROGRESS 50 NA NA") is None

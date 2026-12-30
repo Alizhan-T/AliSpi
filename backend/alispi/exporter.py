@@ -65,7 +65,9 @@ def _write_webloc(path: Path, url: str) -> None:
     path.write_text(plist, encoding="utf-8")
 
 
-STALL_SECONDS = 45
+START_SECONDS = 90  # to open the page and find the stream
+STALL_SECONDS = 300  # silence during a download, e.g. while a long video is being merged
+MAX_PARALLEL_DOWNLOADS = 4
 KEEP_FREE_BYTES = 2 * 1024**3  # never fill the disk completely
 PROGRESS_PREFIX = "ALISPI_PROGRESS"
 STARTED_MARK = "ALISPI_STARTED"
@@ -81,6 +83,8 @@ VIDEO_FAILURES = {
 }
 
 
+# Unfinished files, and separate streams that yt-dlp names "Title [id].f137.mp4" before merging
+_LEFTOVER_RE = re.compile(r"\.(?:part|ytdl)$|\.part-Frag\d+$|\]\.f\d[\w-]*\.\w{2,4}$")
 _DIRECT_MEDIA_URL_RE = re.compile(r"\.(?:mp4|m3u8|webm)(?:[?#].*)?$", re.I)
 
 
@@ -172,11 +176,11 @@ async def _run_ytdlp_once(
         *(["--referer", referer] if referer else []),
         *(["--impersonate", "chrome"] if impersonate else []),
         "--socket-timeout",
-        "8",
+        "15",
         "--retries",
-        "1",
+        "5",
         "--fragment-retries",
-        "2",
+        "10",
         "--extractor-retries",
         "1",
         "--concurrent-fragments",
@@ -218,7 +222,7 @@ async def _run_ytdlp_once(
         assert proc.stdout
         last_report = 0.0
         try:
-            while raw := await asyncio.wait_for(proc.stdout.readline(), timeout=STALL_SECONDS):
+            while raw := await asyncio.wait_for(proc.stdout.readline(), timeout=STALL_SECONDS if started else START_SECONDS):
                 line = raw.decode(errors="ignore").strip()
                 if line.startswith(PROGRESS_PREFIX):
                     fraction = _progress_fraction(line)
@@ -364,66 +368,55 @@ async def export_crawl_to_folder(
     goal = min(len(videos_to_download), max_video_downloads)
     fractions: dict[int, float] = {}
     succeeded = 0
-    attempted = 0
     best_progress = 0.0
     max_bytes = (shutil.disk_usage(videos_dir).free - KEEP_FREE_BYTES) // max(1, goal)
 
     async def _report(index: int, fraction: float) -> None:
         nonlocal best_progress
         fractions[index] = fraction
-        if on_video and goal:
-            raw = min(1.0, sum(fractions.values()) / goal)
-            best_progress = max(best_progress, raw)
-            await on_video(min(attempted, goal), goal, best_progress)
+        best_progress = max(best_progress, min(1.0, sum(fractions.values()) / goal))
+        if on_video:
+            await on_video(succeeded, goal, best_progress)
 
-    queue: asyncio.Queue[tuple[int, CrawlResult]] = asyncio.Queue()
-    for i, r in enumerate(videos_to_download):
-        queue.put_nowait((i, r))
-
-    async def _worker() -> None:
-        nonlocal succeeded, attempted
-        while True:
-            if succeeded >= goal:
-                return
-            try:
-                index, r = queue.get_nowait()
-            except asyncio.QueueEmpty:
-                return
-            referer = str((r.extra or {}).get("referer") or "")
-            cb = lambda f, idx=index: _report(idx, f)
-            extra_kwargs: dict[str, Any] = {}
-            if referer:
-                extra_kwargs["referer"] = referer
-            if _DIRECT_MEDIA_URL_RE.search(r.url) and r.translated_title:
-                extra_kwargs["title"] = r.translated_title
-            reason = await _download_video_mp4(r.url, videos_dir, max_bytes, cb, **extra_kwargs)
-            attempted += 1
-            if reason:
-                label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
-                failures.append({"title": r.translated_title, "url": r.url, "reason": label})
-                # Don't inflate progress when a failed candidate is replaced by a backup
-                if len(videos_to_download) > goal:
-                    fractions[index] = 0.0
-                else:
-                    fractions[index] = 1.0
-            else:
-                succeeded += 1
-                fractions[index] = 1.0
-            if on_video and goal:
-                raw = min(1.0, sum(fractions.values()) / goal)
-                nonlocal best_progress
-                best_progress = max(best_progress, raw)
-                await on_video(min(attempted, goal), goal, best_progress)
+    async def _download(index: int, r: CrawlResult) -> None:
+        nonlocal succeeded
+        extra_kwargs: dict[str, Any] = {}
+        if referer := str((r.extra or {}).get("referer") or ""):
+            extra_kwargs["referer"] = referer
+        if _DIRECT_MEDIA_URL_RE.search(r.url) and r.translated_title:
+            extra_kwargs["title"] = r.translated_title
+        reason = await _download_video_mp4(r.url, videos_dir, max_bytes, lambda f: _report(index, f), **extra_kwargs)
+        if reason:
+            label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
+            failures.append({"title": r.translated_title, "url": r.url, "reason": label})
+            await _report(index, 0.0)  # a backup takes this place
+        else:
+            succeeded += 1
+            await _report(index, 1.0)
 
     if goal:
         if on_video:
             await on_video(0, goal, 0.0)
-        worker_count = min(4, len(videos_to_download))
-        await asyncio.gather(*(_worker() for _ in range(worker_count)))
+        waiting = list(enumerate(videos_to_download))
+        running: set[asyncio.Task[None]] = set()
+        try:
+            while True:
+                # Never start more than are still missing, so the user gets exactly the number they chose
+                while waiting and len(running) < min(MAX_PARALLEL_DOWNLOADS, goal - succeeded):
+                    running.add(asyncio.create_task(_download(*waiting.pop(0))))
+                if not running:
+                    break
+                done, running = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+        finally:
+            for task in running:
+                task.cancel()
+            await asyncio.gather(*running, return_exceptions=True)
         if on_video:
-            await on_video(min(attempted, goal), goal, 1.0)
-        for pattern in ("*.part", "*.ytdl", "*.f[0-9]*.*"):
-            for leftover in videos_dir.glob(pattern):
+            await on_video(succeeded, goal, 1.0)
+        for leftover in videos_dir.iterdir():
+            if leftover.is_file() and _LEFTOVER_RE.search(leftover.name):
                 leftover.unlink(missing_ok=True)
     downloaded_count = succeeded
 
@@ -458,5 +451,6 @@ async def export_crawl_to_folder(
         "export_path": str(out_dir),
         "files_saved": len(results),
         "videos_downloaded": downloaded_count,
-        "video_failures": failures,
+        # With enough backups a failed candidate is not a problem worth showing
+        "video_failures": failures if succeeded < goal else [],
     }

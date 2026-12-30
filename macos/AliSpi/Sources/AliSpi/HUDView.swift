@@ -14,6 +14,9 @@ struct HUDView: View {
     @State private var deepResearch: Bool = false
     @AppStorage("browserMode") private var browserMode: Bool = true
     @AppStorage("browserPages") private var browserPages: Int = 6
+    @AppStorage("videoLimit") private var videoLimit: Int = 3
+    @AppStorage("allowAdult") private var allowAdult: Bool = false
+    @State private var askingAge: Bool = false
     @AppStorage("languageScope") private var languageScope: String = "auto"
     @State private var saveToFolder: Bool = true
     @State private var downloadVideos: Bool = true
@@ -418,6 +421,28 @@ struct HUDView: View {
             Toggle(targetLang == .ru ? "Скачивать найденные видео (.mp4)" : "Download found videos (.mp4)", isOn: $downloadVideos)
                 .font(.system(size: 13))
                 .disabled(!saveToFolder)
+            Stepper(value: $videoLimit, in: 1...20) {
+                Text(targetLang == .ru ? "Сколько видео скачивать: \(videoLimit)" : "Videos to download: \(videoLimit)")
+                    .font(.system(size: 13))
+            }
+            .disabled(!saveToFolder || !downloadVideos)
+
+            Divider().opacity(0.25)
+
+            Toggle(targetLang == .ru ? "Материалы 18+" : "Adult content (18+)", isOn: Binding(
+                get: { allowAdult },
+                set: { wanted in
+                    if wanted { askingAge = true } else { allowAdult = false }
+                }
+            ))
+            .font(.system(size: 13))
+            .help(targetLang == .ru
+                ? "Работает только для запросов, где это прямо указано. Остальные поиски фильтруются как обычно."
+                : "Applies only to queries that ask for it. Other searches stay filtered.")
+            .alert(targetLang == .ru ? "Тебе уже есть 18 лет?" : "Are you 18 or older?", isPresented: $askingAge) {
+                Button(targetLang == .ru ? "Да, мне есть 18" : "Yes, I am 18 or older") { allowAdult = true }
+                Button(targetLang == .ru ? "Нет" : "No", role: .cancel) {}
+            }
         }
         .padding(16)
         .frame(width: 330)
@@ -834,7 +859,9 @@ struct HUDView: View {
             saveToFolder: saveToFolder,
             downloadVideos: saveToFolder && downloadVideos,
             maxResults: browserMode ? browserPages : 15,
-            browserMode: browserMode
+            browserMode: browserMode,
+            maxVideos: videoLimit,
+            allowAdult: allowAdult
         )
     }
 

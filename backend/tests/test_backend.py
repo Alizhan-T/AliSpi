@@ -255,7 +255,7 @@ def test_safety_url_and_api_enforcement(monkeypatch) -> None:
     client = TestClient(app, base_url="http://127.0.0.1:8765")
     rest_resp = client.post("/api/crawl", json={"query": "pornhub videos", "target_lang": "ru"})
     assert rest_resp.status_code == 400
-    assert "SafeSearch" in rest_resp.json()["detail"]
+    assert "18+" in rest_resp.json()["detail"]
 
     with client.websocket_connect("ws://127.0.0.1:8765/ws/crawl") as ws:
         ws.send_json({"action": "crawl", "query": "how to make a bomb", "target_lang": "en"})

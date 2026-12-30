@@ -13,16 +13,21 @@ from . import __version__
 from .config import ConfigUpdateRequest, RuntimeConfig, config
 from .engine import CrawlEngine
 from .models import AskRequest, AskResponse, CrawlRequest, CrawlResponse
-from .safety import check_query_safety
+from .safety import check_query_safety, effective_safe_search
+from .sources.browser import warm_up_video_sites
 from .settings_store import PLAIN_FIELDS, load_settings, save_settings
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     # In the background: macOS may show a keychain prompt, and /health must answer meanwhile
-    loading = asyncio.create_task(asyncio.to_thread(load_settings, config))
+    background = [
+        asyncio.create_task(asyncio.to_thread(load_settings, config)),
+        asyncio.create_task(asyncio.to_thread(warm_up_video_sites)),
+    ]
     yield
-    loading.cancel()
+    for task in background:
+        task.cancel()
 
 
 app = FastAPI(
@@ -88,7 +93,8 @@ async def update_config(payload: ConfigUpdateRequest) -> dict:
 
 @app.post("/api/crawl", response_model=CrawlResponse)
 async def crawl_rest(req: CrawlRequest) -> CrawlResponse:
-    verdict = check_query_safety(req.query, safe_search=config.safe_search)
+    mode = effective_safe_search(req.query, config.safe_search, req.allow_adult)
+    verdict = check_query_safety(req.query, safe_search=mode)
     if not verdict.allowed:
         raise HTTPException(status_code=400, detail=verdict.message(req.target_lang))
     engine = CrawlEngine(config)
@@ -97,7 +103,7 @@ async def crawl_rest(req: CrawlRequest) -> CrawlResponse:
 
 @app.post("/api/ask", response_model=AskResponse)
 async def ask_rest(req: AskRequest) -> AskResponse:
-    verdict = check_query_safety(req.question, safe_search=config.safe_search)
+    verdict = check_query_safety(req.question, safe_search="off")
     if not verdict.allowed:
         raise HTTPException(status_code=400, detail=verdict.message(req.target_lang))
     engine = CrawlEngine(config)
@@ -154,7 +160,8 @@ async def crawl_ws(ws: WebSocket) -> None:
                     save_to_folder=bool(payload.get("save_to_folder", True)),
                     download_videos=bool(payload.get("download_videos", True)),
                     browser_mode=bool(payload.get("browser_mode", False)),
-                    max_videos=int(payload.get("max_videos", 2)),
+                    max_videos=int(payload.get("max_videos", config.max_video_downloads)),
+                    allow_adult=payload.get("allow_adult") is True,
                 )
             except Exception as exc:
                 await ws.send_json({"event": "error", "message": f"Invalid request: {exc}"})

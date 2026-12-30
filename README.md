@@ -33,6 +33,8 @@ Get the latest `.dmg` from [**Releases**](https://github.com/Alizhan-T/AliSpi/re
 
 - **Languages:** by default AliSpi searches in the language of your query plus English. Searching 6 or 10 languages is an option.
 - **Fitting sources:** GitHub, Stack Overflow, Hacker News, Habr and research papers join in only for technical or scientific queries. Everyday topics get websites, Wikipedia, Reddit and videos, with your own language first. If you pick the sources yourself, your choice is used as is.
+- **Study and video queries:** papers come first when you look for articles or coursework, videos when you ask for videos.
+- **Adult content** is off by default and unlocked only by an age confirmation in Options, only for queries that explicitly ask for it. Anything involving minors or missing consent is always blocked.
 - **Relevance:** results in other scripts and results that share too few words with the query are dropped, so a search may return fewer items than the limit.
 
 ---
@@ -50,7 +52,7 @@ On by default in the macOS app (Options popover). AliSpi opens the browsers inst
 
 If a preferred browser is missing, its engine opens in another installed one. Safari and Firefox are not supported.
 
-- **Small by design:** 3, 6 or 10 pages plus up to 2 videos per search, saved to `~/Desktop/AliSpi/` with the page text (up to 8,000 characters each).
+- **Small by design:** 3, 6 or 10 pages plus as many videos as you choose (1–20) per search, saved to `~/Desktop/AliSpi/` with the page text (up to 8,000 characters each).
 - **Videos up to 720p, any length:** no size or time limit. Live broadcasts are skipped, and at least 2 GB of disk space is always kept free.
 - **Separate profile:** your own tabs, cookies and passwords are not touched.
 - **Visible progress:** the panel shows the current stage and percentage, then a "Done" card with what was saved, which engines returned nothing and why a video was not downloaded.

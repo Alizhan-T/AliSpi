@@ -13,7 +13,7 @@ from ddgs import DDGS
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
-from ..safety import _SAFESEARCH_ADULT_PATTERN
+from ..safety import has_adult_intent
 
 YT_LANG_HEADERS = {
     "EN": "en-US,en;q=0.9",
@@ -39,7 +39,7 @@ async def search_youtube(
     """Search YouTube, global web videos (via ddgs), and Bilibili (ZH) concurrently."""
     en_q = expanded_queries.get("EN") or next(iter(expanded_queries.values()), "")
     skip_yt_family = cfg.safe_search == "off" and any(
-        _SAFESEARCH_ADULT_PATTERN.search(q) for q in expanded_queries.values()
+        has_adult_intent(q) for q in expanded_queries.values()
     )
     tasks: list = []
     if not skip_yt_family:

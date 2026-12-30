@@ -10,6 +10,7 @@ import httpx
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from ..relevance import subject
 
 
 async def search_papers(
@@ -23,6 +24,7 @@ async def search_papers(
     en_q = expanded_queries.get("EN") or next(iter(expanded_queries.values()), "")
     if not en_q:
         return []
+    en_q = subject(en_q)
 
     batches = await asyncio.gather(
         _search_openalex(client, en_q, limit=max(2, limit), wave=wave),

@@ -49,6 +49,8 @@ struct SpiderEntity {
     var bobPhase: CGFloat
     var fangFlare: CGFloat = 0
     var isFollowing: Bool = false
+    var roamGoal: CGPoint? = nil
+    var sniffTime: CGFloat = 0
     var legs: [SpiderLeg] = []
 
     // #5 Shadow Recluse: ultra-skinny, long-legged matte-black predator proportions
@@ -184,6 +186,10 @@ final class SpiderEngine: ObservableObject {
 
     func setCrawling(_ value: Bool) {
         crawling = value
+        for i in spiders.indices {
+            spiders[i].roamGoal = nil
+            spiders[i].sniffTime = 0
+        }
         wake()
     }
 
@@ -298,6 +304,32 @@ final class SpiderEngine: ObservableObject {
         guard spiders[i].isFollowing else { return nil }
         let goal = CGPoint(x: mouse.x + away.x / dist * stop, y: mouse.y + away.y / dist * stop)
         return (goal, min(spiders[i].maxSpeed * 0.6, max(50, (dist - stop) * 2.4)))
+    }
+
+    /// Next point of the back-and-forth search walk; nil while the spider stops to sniff around.
+    private func roamGoal(spider i: Int, dt: CGFloat) -> CGPoint? {
+        if spiders[i].sniffTime > 0 {
+            spiders[i].sniffTime -= dt
+            return nil
+        }
+        if let goal = spiders[i].roamGoal {
+            if hypot(goal.x - spiders[i].pos.x, goal.y - spiders[i].pos.y) > 30 { return goal }
+            spiders[i].roamGoal = nil
+            spiders[i].sniffTime = CGFloat.random(in: 0.25...0.8)
+            return nil
+        }
+        // Cross to the other half of the screen, so it reads as searching to and fro
+        let margin: CGFloat = 90
+        let middle = screenSize.width / 2
+        let goesRight = spiders[i].pos.x < middle
+        let next = CGPoint(
+            x: goesRight
+                ? CGFloat.random(in: middle...max(middle, screenSize.width - margin))
+                : CGFloat.random(in: min(margin, middle)...middle),
+            y: CGFloat.random(in: margin...max(margin, screenSize.height - margin))
+        )
+        spiders[i].roamGoal = next
+        return next
     }
 
     func triggerWavePulse() {
@@ -466,8 +498,8 @@ final class SpiderEngine: ObservableObject {
                 }
             } else {
                 spiders[i].targetNodeId = nil
-                spiders[i].mode = followCursor ? .patrol : .returning
-                if followCursor && !nodes.contains(where: { $0.state != .captured }) { isActive = false }
+                spiders[i].mode = (followCursor || crawling) ? .patrol : .returning
+                if (followCursor || crawling) && !nodes.contains(where: { $0.state != .captured }) { isActive = false }
             }
 
         case .lunging:
@@ -525,6 +557,9 @@ final class SpiderEngine: ObservableObject {
                 spiders[i].mode = .hunting
             }
 
+        case .returning where crawling:
+            spiders[i].mode = .patrol
+
         case .returning:
             let offsetAng: CGFloat = .pi / 2 + (spiders[i].id == 0 ? 0 : (spiders[i].id == 1 ? -0.72 : 0.72))
             let distFromPortal: CGFloat = spiders[i].id == 0 ? 60 : 76
@@ -546,6 +581,15 @@ final class SpiderEngine: ObservableObject {
                 spiders[i].angle += Self.angleDiff(spiders[i].angle, toMouse) * min(1, dt * 5.0)
                 let distToMouse = hypot(mousePos.x - spiders[i].pos.x, mousePos.y - spiders[i].pos.y)
                 targetFang = distToMouse < 180 ? 0.65 : 0.14
+                if crawling {
+                    // Still searching or downloading: keep prowling instead of going home
+                    targetFang = 0.4
+                    if let roam = roamGoal(spider: i, dt: dt) {
+                        goal = roam
+                        desiredSpeed = spiders[i].maxSpeed * 0.55
+                    }
+                    break
+                }
                 if followCursor {
                     if let follow = followGoal(spider: i, mouse: mousePos) {
                         goal = follow.goal

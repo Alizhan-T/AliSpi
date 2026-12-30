@@ -120,7 +120,9 @@ final class CrawlerClient: ObservableObject {
         saveToFolder: Bool = true,
         downloadVideos: Bool = true,
         maxResults: Int = 15,
-        browserMode: Bool = false
+        browserMode: Bool = false,
+        maxVideos: Int = 3,
+        allowAdult: Bool = false
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -160,7 +162,9 @@ final class CrawlerClient: ObservableObject {
             "deep_research": deepResearch,
             "save_to_folder": saveToFolder,
             "download_videos": downloadVideos,
-            "browser_mode": browserMode
+            "browser_mode": browserMode,
+            "max_videos": maxVideos,
+            "allow_adult": allowAdult
         ]
 
         sendJSON(body)

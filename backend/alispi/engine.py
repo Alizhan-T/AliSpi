@@ -17,7 +17,7 @@ from .config import RuntimeConfig
 from .exporter import export_crawl_to_folder
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .relevance import detect_lang, is_relevant, resolve_languages, score
-from .safety import check_query_safety, is_safe_candidate
+from .safety import check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt, fetch_page_videos
 from .sources.forums import search_forums
@@ -70,6 +70,13 @@ class ProgressReporter:
         })
 
 
+def _video_pool(req: CrawlRequest) -> int:
+    """How many videos to look for: a few spare ones replace those that cannot be downloaded."""
+    if not req.max_videos:
+        return 0
+    return req.max_videos + (2 if req.download_videos and req.save_to_folder else 0)
+
+
 class SessionMemory:
     """In-memory ring buffer storing recent crawl sessions for follow-up Ask Results Q&A."""
 
@@ -105,6 +112,10 @@ class CrawlEngine:
         self.cfg = cfg
 
     async def run(self, req: CrawlRequest, emit: EventEmitter | None = None) -> CrawlResponse:
+        safe_search = effective_safe_search(req.query, self.cfg.safe_search, req.allow_adult)
+        if safe_search != self.cfg.safe_search:
+            return await CrawlEngine(self.cfg.model_copy(update={"safe_search": safe_search})).run(req, emit)
+
         send = emit or _noop_emit
         started = time.perf_counter()
         session_id = uuid.uuid4().hex[:10]
@@ -171,6 +182,7 @@ class CrawlEngine:
                 limit=wave1_limit,
                 wave=1,
                 seen_urls=seen_urls,
+                video_pool=_video_pool(req),
             )
             wave1_results = await self._crawl_candidates(
                 client=client,
@@ -225,7 +237,7 @@ class CrawlEngine:
             # 3.5 If video results are scarce in normal mode, extract direct video links from captured web pages
             if "video" in req.sources and req.deep_crawl:
                 # Gather extra backup candidates so blocked/failing hosts still leave enough downloadable videos
-                pool_target = self.cfg.max_video_downloads + 4
+                pool_target = _video_pool(req)
                 existing_videos = sum(r.type == "video" for r in all_results)
                 if existing_videos < pool_target:
                     extra_vids = await self._extract_videos_from_articles(
@@ -264,7 +276,8 @@ class CrawlEngine:
         if not targets:
             return []
 
-        query_texts = list((expanded or {}).values())
+        queries = expanded or {}
+        query_texts = list(queries.values())
         batches = await asyncio.gather(
             *(fetch_page_videos(client, r.url, limit=max(4, needed), queries=query_texts) for r in targets),
             return_exceptions=True,
@@ -284,6 +297,9 @@ class CrawlEngine:
                 if referer and not is_safe_candidate(
                     referer, vtitle, vtitle, extra_blocked_domains=extra_blocked, safe_search=self.cfg.safe_search
                 ):
+                    continue
+                cand = RawCandidate(id="", type="video", lang="EN", source="", url=vurl, title=vtitle)
+                if queries and not is_relevant(cand, queries, set(queries)):
                     continue
                 seen_urls.add(vurl)
                 host = (urllib.parse.urlparse(referer or vurl).hostname or parent.source).removeprefix("www.")
@@ -333,7 +349,7 @@ class CrawlEngine:
 
         queries = {detect_lang(req.query): req.query}
         await send({"event": "queries_expanded", "queries": queries})
-        max_videos = max(req.max_videos, self.cfg.max_video_downloads) if "video" in req.sources else 0
+        max_videos = _video_pool(req) if "video" in req.sources else 0
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
 
         async with BrowserSession(self.cfg, _log, send) as browser:
@@ -412,7 +428,7 @@ class CrawlEngine:
                     summary=summary,
                     results=all_results,
                     download_videos=req.download_videos,
-                    max_video_downloads=self.cfg.max_video_downloads,
+                    max_video_downloads=req.max_videos,
                     on_video=lambda done, total, part: progress.report("video", done, total, part=part),
                 )
                 video_failures = exp["video_failures"]
@@ -476,7 +492,7 @@ class CrawlEngine:
         )
 
     async def ask(self, question: str, target_lang: TargetLang, session_id: str = "") -> AskResponse:
-        verdict = check_query_safety(question, safe_search=self.cfg.safe_search)
+        verdict = check_query_safety(question, safe_search="off")
         if not verdict.allowed:
             return AskResponse(
                 question=question,
@@ -504,11 +520,17 @@ class CrawlEngine:
         limit: int,
         wave: int,
         seen_urls: set[str],
+        video_pool: int = 0,
     ) -> list[RawCandidate]:
         topic = classify(list(expanded.values()))
         source_set = fitting_sources(sources, topic)
         tech_communities = topic.technical or set(sources) != ALL_SOURCES
-        everyday_mix = topic.everyday and len(source_set) > 1
+        mixed = len(source_set) > 1
+        # Videos get a share of the results, but never less than the user wants to download
+        video_share = 2 * limit // 3 if topic.wants_video else limit // 5 if topic.studying else limit // 3
+        video_cap = max(2, video_share, video_pool)
+        if "video" in source_set and mixed:
+            limit += max(0, video_cap - limit // 3)
         own_lang = next(iter(expanded), "EN")
         active_count = max(1, len(source_set))
         # Ask for twice as many as needed: off-topic results are dropped below
@@ -518,7 +540,7 @@ class CrawlEngine:
         if "github" in source_set:
             tasks.append(search_github(client, self.cfg, expanded, limit=per_bucket, wave=wave))
         if "video" in source_set:
-            tasks.append(search_youtube(client, self.cfg, expanded, limit=per_bucket, wave=wave))
+            tasks.append(search_youtube(client, self.cfg, expanded, limit=max(per_bucket, video_pool + 4), wave=wave))
         if "forum" in source_set:
             tasks.append(search_forums(
                 client, self.cfg, expanded, limit=per_bucket, wave=wave, tech_communities=tech_communities
@@ -543,10 +565,17 @@ class CrawlEngine:
                 # Everyday topics read best in the user's own language; technical ones are often better in English
                 bonus = 0.5 if topic.everyday else 0.0
                 relevant.sort(key=lambda c: score(c, expanded) + bonus * (detect_lang(c.title) == own_lang), reverse=True)
-                if everyday_mix and relevant and relevant[0].type == "video":
-                    relevant = relevant[: max(2, limit // 3)]
+                if mixed and (topic.everyday or topic.studying) and relevant and relevant[0].type == "video":
+                    relevant = relevant[:video_cap]
                 if relevant:
                     valid_batches.append(relevant)
+        # What the query is about goes first in every round
+        lead = "video" if topic.wants_video else "paper" if topic.studying else None
+        valid_batches.sort(key=lambda batch: batch[0].type != lead)
+        # Keep room for the videos the user asked to download, whatever the other sources return
+        found_videos = sum(len(batch) for batch in valid_batches if batch[0].type == "video")
+        reserved = min(found_videos, max(video_pool, video_share if topic.wants_video else 0)) if mixed else 0
+        others_left = limit - reserved
         candidates: list[RawCandidate] = []
         idx = 0
         while len(candidates) < limit and valid_batches:
@@ -554,6 +583,8 @@ class CrawlEngine:
             for batch in valid_batches:
                 if idx < len(batch):
                     c = batch[idx]
+                    if c.type != "video" and others_left <= 0:
+                        continue
                     if c.url not in seen_urls and is_safe_candidate(
                         c.url,
                         c.title,
@@ -563,6 +594,7 @@ class CrawlEngine:
                     ):
                         seen_urls.add(c.url)
                         candidates.append(c)
+                        others_left -= c.type != "video"
                     progressed = True
                     if len(candidates) >= limit:
                         break

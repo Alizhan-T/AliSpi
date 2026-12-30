@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
 import urllib.parse
@@ -70,7 +71,16 @@ async def fetch_page_excerpt(client: httpx.AsyncClient, url: str, max_chars: int
 _DIRECT_MEDIA_RE = re.compile(r"\.(?:mp4|m3u8|webm)(?:[?#].*)?$", re.I)
 _PREVIEW_HINT_RE = re.compile(r"(preview|thumb|thumbnail|teaser|trailer|sprite|banner|poster|ads?/)", re.I)
 _VIDEO_SUBPAGE_RE = re.compile(r"/(?:videos?|watch|movies?|clips?|play|view|v)(?:/|-|\?|$)", re.I)
-_LISTING_PATH_RE = re.compile(r"/(?:models?|categories|category|tags?|search|channels?|pornstars?|actors?|page)(?:/|-|\?|$)", re.I)
+_LISTING_PATH_RE = re.compile(r"/(?:models?|categories|category|tags?|search|channels?|actors?|page)(?:/|-|\?|$)", re.I)
+
+
+def _is_private_host(host: str) -> bool:
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return True
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        return False
 
 
 def _is_direct_media(url: str) -> bool:
@@ -80,6 +90,8 @@ def _is_direct_media(url: str) -> bool:
         return False
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return False
+    if _is_private_host(parsed.hostname):
+        return False  # a web page must not make us call services on this computer or network
     if _PREVIEW_HINT_RE.search(url):
         return False
     return bool(_DIRECT_MEDIA_RE.search(parsed.path))

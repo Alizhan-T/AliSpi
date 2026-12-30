@@ -22,7 +22,7 @@ from bs4 import BeautifulSoup
 from ..config import RuntimeConfig
 from ..models import RawCandidate
 from ..relevance import coverage, detect_lang
-from ..safety import _SAFESEARCH_ADULT_PATTERN, is_safe_candidate
+from ..safety import has_adult_intent, is_safe_candidate
 
 Log = Callable[[str, str], Awaitable[None]]  # (russian, english)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -154,6 +154,17 @@ def _get_ytdlp_index() -> dict[str, list[Any]]:
     return _ytdlp_index
 
 
+# yt-dlp also supports news sites and music services, so the address itself must look like a video page
+_VIDEO_PATH_RE = re.compile(r"/(?:videos?|watch|clips?|embed|movies?|reels?|shorts|talks|view_video|player|v)(?:[/._?=-]|\d|$)", re.I)
+_VIDEO_HOST_RE = re.compile(r"video|tube|vid(?:s|eos?)?\.", re.I)
+_AUDIO_HOSTS = ("soundcloud.com", "spotify.com", "bandcamp.com", "mixcloud.com", "podcasts.apple.com", "music.youtube.com")
+
+
+def warm_up_video_sites() -> None:
+    """Loading the list of supported sites takes seconds, so do it before the first search."""
+    _get_ytdlp_index()
+
+
 def _has_ytdlp_video_extractor(url: str) -> bool:
     try:
         parsed = urllib.parse.urlparse(url)
@@ -167,6 +178,10 @@ def _has_ytdlp_video_extractor(url: str) -> bool:
     if any(host == h or host.endswith("." + h) for h in _NON_VIDEO_HOSTS):
         return False
     if parsed.path in ("", "/") and not parsed.query:
+        return False
+    if any(host == h or host.endswith("." + h) for h in _AUDIO_HOSTS):
+        return False
+    if not (_VIDEO_PATH_RE.search(parsed.path) or _VIDEO_HOST_RE.search(host)):
         return False
     index = _get_ytdlp_index()
     if not index:
@@ -219,17 +234,22 @@ def clean_result_url(href: str) -> str | None:
     return urllib.parse.urldefrag(href)[0]
 
 
-def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS, base_url: str = "") -> tuple[str, list[str]]:
-    """Return (readable text, embedded or linked video URLs) from rendered HTML."""
+def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS, base_url: str = "") -> tuple[str, list[tuple[str, str]]]:
+    """Return (readable text, videos) from rendered HTML.
+
+    Each video is (url, link text); the text is empty for players embedded in the page itself.
+    """
     soup = BeautifulSoup(html, "html.parser")
-    videos: list[str] = []
+    videos: list[tuple[str, str]] = []
+    known: set[str] = set()
     for frame in soup.find_all("iframe"):
         src = str(frame.get("src") or frame.get("data-src") or "")
         video = normalize_video_url("https:" + src if src.startswith("//") else src)
-        if video and video not in videos:
-            videos.append(video)
+        if video and video not in known:
+            known.add(video)
+            videos.append((video, ""))
 
-    if len(videos) < 6:
+    if len(videos) < 20:
         for link in soup.find_all("a", href=True):
             href = str(link.get("href") or "").strip()
             if not href or href.startswith(("#", "javascript:", "mailto:")):
@@ -239,9 +259,11 @@ def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS, base_url: str = "")
             if not clean:
                 continue
             video = normalize_video_url(clean)
-            if video and video not in videos:
-                videos.append(video)
-                if len(videos) >= 6:
+            text = re.sub(r"\s+", " ", str(link.get("title") or link.get_text(" ", strip=True))).strip()
+            if video and text and video not in known:
+                known.add(video)
+                videos.append((video, text[:140]))
+                if len(videos) >= 20:
                     break
 
     for tag in soup(["script", "style", "noscript", "header", "footer", "nav", "aside", "svg", "form"]):
@@ -293,6 +315,7 @@ class BrowserSession:
         self.log = log
         self.emit = emit
         self.headless = headless
+        self._query = ""
         self.skipped_engines: list[str] = []
         self.embedded_videos: list[RawCandidate] = []
         self._playwright: Any = None
@@ -368,7 +391,8 @@ class BrowserSession:
         on_progress: Callable[[int, int], Awaitable[None]] | None = None,
     ) -> list[RawCandidate]:
         """Search every engine and return a small interleaved list of pages and videos."""
-        skip_youtube = self.cfg.safe_search == "off" and bool(_SAFESEARCH_ADULT_PATTERN.search(query))
+        self._query = query
+        skip_youtube = has_adult_intent(query)
         engines = (list(ENGINES) if max_pages else []) + ([YOUTUBE] if (max_videos and not skip_youtube) else [])
         finished = 0
 
@@ -444,7 +468,7 @@ class BrowserSession:
                         return []
                     rows = await page.eval_on_selector_all(
                         engine.link_selector,
-                        "els => els.slice(0, 15).map(a => [a.href, (a.querySelector('h3') || a).innerText])",
+                        "els => els.slice(0, 25).map(a => [a.href, (a.querySelector('h3') || a).innerText])",
                     )
                 finally:
                     await page.close()
@@ -517,8 +541,11 @@ class BrowserSession:
             cand.snippet = plain if len(plain) <= 580 else plain[:579].rsplit(" ", 1)[0] + "…"
             cand.lang = detect_lang(plain[:400])
             cand.extra["page_text"] = text
-        for url in videos:
-            video = _candidate(url, cand.title, cand.source)
+        for url, link_text in videos:
+            # Players belong to the page; links may lead anywhere, so their own text must match the query
+            if link_text and coverage(self._query, link_text) < 0.5:
+                continue
+            video = _candidate(url, link_text or cand.title, cand.source)
             if self._is_safe(video):
                 self.embedded_videos.append(video)
         return cand

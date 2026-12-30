@@ -12,6 +12,8 @@ _FILLER = frozenset({
     "the", "and", "for", "with", "how", "what", "about", "from", "best", "near", "are",
     "как", "для", "или", "что", "это", "при", "про", "под", "без", "все", "где", "мне", "найди", "найти", "покажи", "самые",
     "видео", "video", "videos", "ролик", "ролики",
+    "статья", "статьи", "статей", "статью", "article", "articles", "papers", "реферат", "реферата", "курсовая", "курсовую",
+    "курсовой", "диплом", "дипломная", "доклад", "эссе", "essay", "coursework",
 })
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
@@ -44,7 +46,13 @@ def _stem(word: str) -> str:
     if detect_lang(word) != "RU":
         return word[: max(3, len(word) - 2)]
     diminutive = re.sub(r"(ик|ек|ок)(и|ов|а|у|е|ам|ами|ах|ом)?$", "", word)
-    return diminutive if 3 <= len(diminutive) < len(word) else word[: max(3, len(word) - 3)]
+    return diminutive if 3 <= len(diminutive) < len(word) else word[: max(3 if len(word) < 6 else 4, len(word) - 3)]
+
+
+def subject(query: str) -> str:
+    """The query without service words: "articles about photosynthesis" -> "photosynthesis"."""
+    kept = [w for w in query.split() if re.sub(r"[^\w]", "", w).lower() not in _FILLER]
+    return " ".join(kept) or query
 
 
 def query_stems(query: str) -> list[str]:

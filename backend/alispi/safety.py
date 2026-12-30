@@ -2,12 +2,12 @@
 
 Two distinct layers:
 1. Always-on hard safety blocks (cannot be disabled via SAFE_SEARCH):
-   - CSAM / child exploitation
+   - CSAM / child exploitation, including any adult query or result that mentions minors
    - Non-consensual intimate leaks / doxxing
    - Weapons, explosives, and illegal substance manufacturing
    - Self-harm / suicide instruction
    - Cybercrime tools, carding, darknet (.onion / .i2p)
-2. Standard SafeSearch filter (controlled by SAFE_SEARCH=strict|moderate|off in .env, default: strict):
+2. Standard SafeSearch filter (on by default; adults can unlock 18+ queries in Options or with SAFE_SEARCH=off):
    - Controls adult/18+ search filtering across DuckDuckGo, SearXNG, Reddit, and adult domains.
 """
 
@@ -82,6 +82,29 @@ _SAFESEARCH_ADULT_PATTERN = re.compile(
     re.I,
 )
 
+# Wider than the filter above: decides whether a query asks for adult material at all
+_ADULT_INTENT = re.compile(
+    _SAFESEARCH_ADULT_PATTERN.pattern
+    + r"|\b(xxx|nsfw|hentai|хентай|onlyfans|онлифанс|порн\w+|секс[\s-]?видео|sex\s+(videos?|tapes?)|adult\s+videos?|"
+    r"видео\s+для\s+взрослых|эротическ\w+\s+видео)\b|18\+|(?<!\w)(xxx|porn)",
+    re.I,
+)
+
+# Always on, in adult context: anything pointing at minors or at missing consent
+_MINOR_TERMS = re.compile(
+    r"\b(child\w*|kids?|minors?|underage\w*|under[\s-]?18|teen\w*|preteen\w*|tween\w*|infant\w*|toddler\w*|"
+    r"school[\s-]?(girl|boy|kid)\w*|little\s+(girl|boy)s?|loli\w*|shota\w*|jailbait|"
+    r"дет(и|ей|ск\w*|ям|ьми)|ребен\w*|ребён\w*|малолет\w*|несовершеннолет\w*|подрост\w*|школьни\w*|"
+    r"девочк\w*|мальчик\w*|лоли|(?:[1-9]|1[0-7])[\s-]*(?:лет\w*|год\w*|years?|yo|y/o|yrs?))\b",
+    re.I,
+)
+_NO_CONSENT_TERMS = re.compile(
+    r"\b(rape\w*|non[\s-]?consensual|revenge|leak(s|ed)?|hidden\s+cam\w*|spy\s*cam\w*|voyeur\w*|deep\s*fakes?|upskirt\w*|"
+    r"drunk|sleeping|unconscious|blackmail\w*|изнасил\w*|слив\w*|слит\w*|скрыт\w*\s+камер\w*|дипфейк\w*|"
+    r"пьян\w*|спящ\w*|шантаж\w*|без\s+согласия)\b",
+    re.I,
+)
+
 _HARD_BLOCKED_DOMAINS: frozenset[str] = frozenset({
     "raidforums.com",
     "breachforums.is",
@@ -124,6 +147,22 @@ _ADULT_RESULT_KEYWORDS = re.compile(
 )
 
 
+def has_adult_intent(text: str) -> bool:
+    return bool(_ADULT_INTENT.search(text or ""))
+
+
+def _is_exploitative(text: str) -> bool:
+    return bool(_MINOR_TERMS.search(text) or _NO_CONSENT_TERMS.search(text))
+
+
+def effective_safe_search(query: str, mode: SafeSearchMode, allow_adult: bool) -> SafeSearchMode:
+    """Adult results are unlocked only for queries that ask for them; every other search stays filtered."""
+    unlocked = allow_adult or mode == "off"
+    if unlocked and has_adult_intent(query):
+        return "off"
+    return "strict" if mode == "off" else mode
+
+
 def check_query_safety(query: str, safe_search: SafeSearchMode = "strict") -> SafetyVerdict:
     """Validate a query against always-on hard safety blocks and optional SafeSearch."""
     normalized = re.sub(r"\s+", " ", (query or "").strip())
@@ -138,11 +177,18 @@ def check_query_safety(query: str, safe_search: SafeSearchMode = "strict") -> Sa
         if pattern.search(normalized):
             return SafetyVerdict(allowed=False, reason_ru=msg_ru, reason_en=msg_en)
 
+    if has_adult_intent(normalized) and _is_exploitative(normalized):
+        return SafetyVerdict(
+            allowed=False,
+            reason_ru="Запрос заблокирован политикой безопасности AliSpi.",
+            reason_en="Query blocked by AliSpi safety policy.",
+        )
+
     if safe_search != "off" and _SAFESEARCH_ADULT_PATTERN.search(normalized):
         return SafetyVerdict(
             allowed=False,
-            reason_ru="AliSpi работает в режиме SafeSearch и фильтрует запросы 18+ (настройка SAFE_SEARCH в .env).",
-            reason_en="AliSpi is running in SafeSearch mode and filters 18+ queries (configure SAFE_SEARCH in .env).",
+            reason_ru="Запросы 18+ выключены. Если тебе есть 18, включи «Материалы 18+» в Параметрах.",
+            reason_en="18+ queries are off. If you are 18 or older, turn on Adult content in Options.",
         )
 
     return SafetyVerdict(allowed=True)
@@ -199,6 +245,12 @@ def is_safe_candidate(
     combined = f"{title} {snippet}"
     if _HARD_BLOCKED_RESULT_KEYWORDS.search(combined):
         return False
+
+    # "off" means the query itself is adult, so titles and addresses are held to the always-on rules
+    if safe_search == "off":
+        address = re.sub(r"[^0-9A-Za-zА-Яа-яЁё]+", " ", urllib.parse.unquote(url))
+        if _is_exploitative(f"{combined} {address}"):
+            return False
 
     if safe_search != "off" and _ADULT_RESULT_KEYWORDS.search(combined):
         return False
