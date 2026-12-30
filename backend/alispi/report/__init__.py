@@ -21,7 +21,7 @@ _JS = (_HERE / "report.js").read_text(encoding="utf-8")
 _SPIDER = (_HERE / "spider.svg").read_text(encoding="utf-8")
 
 _NOISE = re.compile(
-    r"подпи(?:ш|с)|смотри(?:те)? |куп(?:и|ить)|скид|реклам|cookie|subscribe|sign up|click|buy now|discount|watch (?:free|now)|https?://|#\w+|©", re.I
+    r"подпи(?:ш|с)|смотри(?:те)? |куп(?:и|ить)|скид|реклам|cookie|subscribe|sign up|click|buy now|discount|watch (?:free|now)|войти|закладк|регистрац|log ?in|sign in|https?://|#\w+|©", re.I
 )
 _KINDS_RU = {"github": "Проекты", "paper": "Наука", "article": "Статьи", "video": "Видео", "forum": "Обсуждения"}
 _KINDS_EN = {"github": "Projects", "paper": "Papers", "article": "Articles", "video": "Videos", "forum": "Discussions"}
@@ -131,7 +131,8 @@ def _lead(report: Report, counts: dict[str, int]) -> str:
             *([_plural(pdfs, "PDF", "PDF", "PDF")] if pdfs else []),
             *([_plural(code, "архив с кодом", "архива с кодом", "архивов с кодом")] if code else []),
         ]
-        tail = f" В папке лежат {' и '.join([', '.join(kept[:-1]), kept[-1]] if len(kept) > 1 else kept)}." if kept else ""
+        lie = "лежит" if len(kept) == 1 and saved + pdfs + code == 1 else "лежат"
+        tail = f" В папке {lie} {' и '.join([', '.join(kept[:-1]), kept[-1]] if len(kept) > 1 else kept)}." if kept else ""
         return (
             f"AliSpi нашёл {_plural(len(report.results), 'источник', 'источника', 'источников')} "
             f"на {_plural(sites, 'сайте', 'сайтах', 'сайтах')} {d.day} {_MONTHS_RU[d.month - 1]} {d.year} года.{tail}"
@@ -168,18 +169,22 @@ def _with_refs(report: Report) -> str:
 _DATE_FIRST = re.compile(r"^(?:[A-Za-z]{3,9}\.? \d{1,2}, \d{4}|\d{1,2} [а-яёa-z]{3,9}\.? \d{4}(?: г\.)?|\d+ \w+ (?:назад|ago))\s*[·—–-]*\s*", re.I)
 # Sentences that make no sense without the one before, tell what the text is about instead of telling it, or only ask
 _NOT_ALONE = re.compile(
-    r"^(?:теперь|это[тй]?|эти|та(?:кой|кая|кие|кже)|он[аои]?|но|а|и|однако|поэтому|при этом|кроме|здесь|мы|наш|что такое|как |почему|рассм[ао]тр|обобщен|"
-    r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b",
+    r"^(?:теперь|это[тй]?|эти|та(?:кой|кая|кие|кже)|он[аои]?|но|а|и|однако|поэтому|при этом|кроме|здесь|мы|наш|что такое|как |почему|рассм[ао]тр\w*|обобщен\w*|(?:на|в) (?:рисунк|график|таблиц|диаграмм)\w*|"
+    r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)\w*|the (?:chart|table|figure|graph)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b",
     re.I,
 )
+_ADVERT = re.compile(r"^(?:смотрите |подпис|watch |subscribe|follow )", re.I)
 _EXPLAINS = re.compile(r" [—–-] (?:это )?|\bявля|\bназыва|\b(?:is|are) (?:a|an|the)\b", re.I)
 
 
 def _about(r: CrawlResult) -> str:
     """The description as whole words: search engines cut it at a fixed length."""
-    text = _DATE_FIRST.sub("", re.sub(r"\s+", " ", r.translated_snippet)).strip()
+    own = r.original_snippet == r.translated_snippet
+    text = _DATE_FIRST.sub("", re.sub(r"\s+", " ", str(r.extra.get("intro") or "") if own and r.extra.get("intro") else r.translated_snippet)).strip()
     if r.original_snippet.startswith("Academic publication ("):
         return ""  # the paper has no abstract, and its year and citations are shown anyway
+    if r.type == "video" and _ADVERT.search(text):
+        return ""
     text = re.sub(r"\s+([.,;:!?])(?=\s|$)", r"\1", text)
     if text and not re.search(r"[.!?…»\")]$", text):
         text = re.sub(r"[\s,;:(«\"“–—-]+$", "", re.sub(r"\s*(?:https?:\S*|\S+)$", "", text) or text) + "…"
@@ -202,7 +207,7 @@ def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]
 
     def _value(place: int, sentence: str) -> float:
         fit = max(coverage(q, sentence) for q in queries)
-        return fit + 0.35 * bool(_EXPLAINS.search(sentence)) + min(len(sentence), 180) / 900 - min(place, 12) * 0.03
+        return fit + 0.35 * bool(_EXPLAINS.search(sentence)) + min(len(sentence), 180) / 900 - min(place, 12) * 0.03 + 0.2 * (place == 0)
 
     for kind in ("article", "paper", "github", "forum"):
         for r in (r for r in report.results if r.type == kind):
@@ -218,7 +223,7 @@ def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]
             ]
             fitting = [
                 (_value(i, s), s) for i, s in enumerate(sentences)
-                if 50 <= len(s) <= 280 and s.endswith((".", "!")) and not _NOISE.search(s) and not _NOT_ALONE.search(s)
+                if 50 <= len(s) <= 320 and s.endswith((".", "!")) and not _NOISE.search(s) and not _NOT_ALONE.search(s)
                 and (_in_language(s, report.lang) or r.original_snippet == r.translated_snippet and s.isascii())
             ]
             if fitting:
@@ -419,12 +424,12 @@ def _articles(report: Report, items: list[CrawlResult], number: dict[str, int]) 
         )
         picture = _href(report, r.extra.get("image_file"))
         body = (
-            (f'<img src="{picture}" alt="" loading="lazy">' if picture else "")
+            (f'<span class="cover"><img src="{picture}" alt="" loading="lazy"></span>' if picture else "")
             + _text(r)
             + (f'<details><summary>{t("Читать полностью", "Read in full")}</summary><div class="text">{_paragraphs(text)}</div></details>' if minutes else "")
             + _links(report, (r.url, t("Открыть на сайте", "Open the site")), (report.notes.get(r.id), t("Файл с текстом", "Text file")))
         )
-        out.append(_item(r, number, _title(report, r), byline, body))
+        out.append(_item(r, number, _title(report, r), byline, body, "beside" if picture else ""))
     return "".join(out)
 
 

@@ -30,6 +30,7 @@ _CAMEL_NAMES = re.compile(r"(?:You|Tik|Git|Linked|Java|Open|Chat|Face|Whats|Stac
 def tidy_title(title: str) -> str:
     """The metasearch sometimes glues several titles of one page together: keep the first and a sensible length."""
     title = re.sub(r"\s+", " ", title).strip()
+    title = re.sub(r"\s+[-–—|]\s+(?:смотреть (?:видео )?онлайн|смотреть видео)\b.*$", "", title, flags=re.I)
     if len(title) > 90:
         for seam in _GLUED.finditer(title):
             if seam.start() >= 15 and not _CAMEL_NAMES.search(title[: seam.start()]):

@@ -58,6 +58,7 @@ class TranslatorSynthesizer:
         self.client = client
         self._gt_sem = asyncio.Semaphore(10)
         self._cache: dict[tuple[str, str], str] = {}
+        self._refusals = 0
 
     async def translate_text(self, text: str, target_lang: str, source_lang: str = "auto") -> str:
         cleaned = (text or "").strip()
@@ -76,6 +77,8 @@ class TranslatorSynthesizer:
         snippet = cleaned[:1400]
         reason = ""
         for attempt in range(2):
+            if self._refusals >= 3:
+                return cleaned  # the service asked to stop, and more requests would only prolong that
             if attempt:
                 await asyncio.sleep(1.5)
             translated, reason = await self._google(snippet, gt_source, gt_target)
@@ -94,6 +97,7 @@ class TranslatorSynthesizer:
                     params={"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text},
                     timeout=6.0,
                 )
+                self._refusals = self._refusals + 1 if resp.status_code == 429 else 0
                 if resp.status_code != 200:
                     return "", f"HTTP {resp.status_code}"
                 payload = resp.json()

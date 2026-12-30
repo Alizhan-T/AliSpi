@@ -47,11 +47,11 @@ def _unique_folder(base_dir: Path, name: str) -> Path:
 FOLDERS = {
     "ru": {
         "github": "Проекты", "paper": "Наука", "article": "Статьи", "video": "Видео", "forum": "Обсуждения",
-        "images": "Картинки", "data": "Данные", "page": "Открой меня.html", "about": "Описание.md", "notes": "Отчёт.md", "references": "Литература.txt",
+        "data": "Данные", "page": "Открой меня.html", "about": "Описание.md", "notes": "Отчёт.md", "references": "Литература.txt",
     },
     "en": {
         "github": "Projects", "paper": "Papers", "article": "Articles", "video": "Videos", "forum": "Discussions",
-        "images": "Images", "data": "Data", "page": "Open me.html", "about": "About.md", "notes": "Report.md", "references": "References.txt",
+        "data": "Data", "page": "Open me.html", "about": "About.md", "notes": "Report.md", "references": "References.txt",
     },
 }
 
@@ -365,7 +365,8 @@ async def export_crawl_to_folder(
     out_dir = _unique_folder(base_dir, _clean_folder_name(query))
 
     names_of = FOLDERS[target_lang]
-    folders = {kind: out_dir / names_of[kind] for kind in ("github", "paper", "article", "video", "forum", "images", "data")}
+    folders = {kind: out_dir / names_of[kind] for kind in ("github", "paper", "article", "video", "forum", "data")}
+    folders["images"] = folders["data"] / "images"
     videos_dir = folders["video"]
     folders["data"].mkdir(parents=True, exist_ok=True)
     taken: set[str] = set()

@@ -207,6 +207,9 @@ async def _wikipedia(client: httpx.AsyncClient, r: CrawlResult, host: str) -> No
     pages = json.loads(body)["query"]["pages"] if body else {}
     text = next((str(p.get("extract") or "") for p in pages.values()), "")
     if text:
+        text = text.replace("\u0301", "")  # stress marks get in the way of searching
+        text = re.sub(r" \((?:[^()]|\([^()]*\))*\b(?:греч|лат|англ|нем|фр|Greek|Latin)\b(?:[^()]|\([^()]*\))*\)", "", text, count=1)
+        r.extra["intro"] = text.split("\n", 1)[0][:420]
         r.extra["page_text"] = re.sub(r"^(=+) *(.+?) *=+$", lambda m: f"{'#' * len(m[1])} {m[2]}", text, flags=re.M)
 
 
@@ -249,6 +252,7 @@ async def enrich_results(
         async with limit:
             try:
                 name = names[r.id]
+                cover = re.sub(r"[^\w-]", "", r.id, flags=re.A) or "cover"  # plain names survive being sent to other systems
                 if r.type == "github" and "huggingface.co" in r.url:
                     await _model(client, r)
                 elif r.type == "github":
@@ -256,9 +260,9 @@ async def enrich_results(
                 elif r.type == "paper":
                     await _paper(client, r, folders["paper"], name)
                 elif r.type == "video":
-                    await _video(client, r, folders["images"], name)
+                    await _video(client, r, folders["images"], cover)
                 elif r.type == "article":
-                    await _article(client, r, folders["images"], name)
+                    await _article(client, r, folders["images"], cover)
             except Exception as exc:
                 log.warning("Could not complete %s: %s", urllib.parse.urlparse(r.url).hostname, type(exc).__name__)
 
