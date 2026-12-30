@@ -122,6 +122,7 @@ footer ul { margin: 0 0 22px; padding-left: 20px; }
   .thread { left: 12px; } .thread .spider { position: static; margin-top: 8px; }
   header { padding-top: 0; } h1 { font-size: 34pt; } h2 { font-size: 18pt; } h3 { font-size: 13pt; }
   .find::before { left: -32px; width: 24px; } .find::after { left: -37px; }
+  tr { break-inside: avoid; }
   .tools, nav, .copy, video, details:not([open]) { display: none; }
   .lead, .points li, .summary { font-size: 12.5pt; }
   .find, tr, .cite { break-inside: avoid; } h2, h3 { break-after: avoid; }

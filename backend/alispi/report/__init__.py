@@ -174,6 +174,7 @@ _NOT_ALONE = re.compile(
     re.I,
 )
 _ADVERT = re.compile(r"^(?:смотрите |подпис|watch |subscribe|follow )", re.I)
+_WHERE = re.compile(r"\b(?:github|gitlab|hugging ?face|open[- ]?source|репозитори\w*|(?:с )?открыт\w+ (?:исходн\w+ )?код\w*)\b", re.I)
 _EXPLAINS = re.compile(r" [—–-] (?:это )?|\bявля|\bназыва|\b(?:is|are) (?:a|an|the)\b", re.I)
 
 
@@ -183,6 +184,7 @@ def _about(r: CrawlResult) -> str:
     text = _DATE_FIRST.sub("", re.sub(r"\s+", " ", str(r.extra.get("intro") or "") if own and r.extra.get("intro") else r.translated_snippet)).strip()
     if r.original_snippet.startswith("Academic publication ("):
         return ""  # the paper has no abstract, and its year and citations are shown anyway
+    text = re.sub(r"\*\*|__(?=\S)|(?<=\S)__|`", "", text)
     if r.type == "video" and _ADVERT.search(text):
         return ""
     text = re.sub(r"\s+([.,;:!?])(?=\s|$)", r"\1", text)
@@ -196,7 +198,8 @@ def _about(r: CrawlResult) -> str:
 
 def main_points(report: Report, limit: int = 5) -> list[tuple[str, CrawlResult]]:
     """One telling sentence from each of the best sources, never two from one site."""
-    queries = [report.query, *report.expanded.values()]
+    # Words about where to look say nothing about the subject
+    queries = [_WHERE.sub(" ", q).strip() or q for q in (report.query, *report.expanded.values())]
     points: list[tuple[str, CrawlResult]] = []
     sites: set[str] = set()
 
@@ -363,7 +366,9 @@ def _project(report: Report, r: CrawlResult, number: dict[str, int]) -> str:
         f"{_text(r)}{f'<dl>{details}</dl>' if details else ''}{commands}"
         + _links(report, (r.url, t("Открыть на сайте", "Open the site")), (report.notes.get(r.id), t("Описание целиком", "Full description")), (x.get("code_file"), t("Код архивом", "Code archive")))
     )
-    byline = f"{_count(report, x['stars'])} {t('звёзд на GitHub', 'stars on GitHub')}" if x.get("stars") else escape(_host(r.url))
+    stars = int(x.get("stars") or 0)
+    amount = f"{_count(report, stars)} звёзд" if stars >= 1000 else _plural(stars, "звезда", "звезды", "звёзд")
+    byline = t(f"{amount} на GitHub", f"{_count(report, stars)} star{'s' * (stars != 1)} on GitHub") if stars else escape(_host(r.url))
     return _item(r, number, _title(report, r), byline, body)
 
 

@@ -145,3 +145,12 @@ def test_translator_that_refuses_is_left_alone(monkeypatch):
     monkeypatch.setattr("alispi.translator.asyncio.sleep", _no_wait)
     assert asyncio.run(_run())[5] == ("Title 5", "Text 5")
     assert len(calls) == 3
+
+
+def test_project_card_reads_well(tmp_path):
+    repo = _result("github", "me/leaf", "Интерактивная **2D-сцена** фотосинтеза.", "https://github.com/me/leaf", stars=3)
+    git = _result("paper", "Git", "Платформа GitHub является самым распространённым хостингом проектов с открытым исходным кодом.", "https://arxiv.org/1")
+    r = _report(tmp_path, [repo, git])
+    r.query, r.expanded = "фотосинтез open source github", {}
+    assert "3 звезды на GitHub" in report.build(r) and "**" not in report.build(r).split("<body>")[1].split("<script>")[0]
+    assert report.main_points(r) == []
