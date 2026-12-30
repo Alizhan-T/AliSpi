@@ -5,7 +5,7 @@
 - **The graph is now the spider's living brain:** finds are scattered in clusters by kind, better matches are larger, and the dots around a find show how much text it brought. The spider walks from one to the next and leaves silk behind, while the view moves closer to what it is reading. Point at a find to call the spider and see what is there.
 - **Past searches stay as distant constellations.** Only the number of finds is remembered, never the queries.
 - **Spider colours:** seven to choose from in Options.
-- **Hunt view:** ticks beside the scroll bar show where the marked passages are, with a counter of finds. When a site does not open, a banner says that you are looking at saved text.
+- **Hunt view:** ticks beside the scroll bar show where the marked passages are, with a counter of finds. When a site does not open, a banner says that you are looking at saved text. The spider walks over pages with text and opens video pages only when you ask.
 - Finds on the desktop no longer line up in two columns when the window is large, and do not cover its controls.
 - Titles glued together from several search results are cut to the first one.
 

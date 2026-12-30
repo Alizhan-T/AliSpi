@@ -49,6 +49,12 @@ struct LiveHuntSplitView: View {
         }
     }
 
+    /// Pages worth walking over. Video pages have nothing to read, and opening them unasked only wears out YouTube's patience.
+    private var readableTabs: [HuntBrowserTab] {
+        let pages = browserTabs.filter { $0.type != .video }
+        return pages.isEmpty ? browserTabs : pages
+    }
+
     var body: some View {
         GeometryReader { geo in
             let totalW = geo.size.width
@@ -132,7 +138,7 @@ struct LiveHuntSplitView: View {
                 sim.startHuntSession()
                 startAutoTabWatcher()
             }
-            if let first = browserTabs.first {
+            if let first = readableTabs.first {
                 openTab(first, triggerSpiderEntry: client.isCrawling)
             }
         }
@@ -152,7 +158,6 @@ struct LiveHuntSplitView: View {
                 sim.startHuntSession()
                 startAutoTabWatcher()
             } else {
-                autoRotateTask?.cancel()
                 sim.finishCrawlWhenQueueDrains()
             }
         }
@@ -165,7 +170,7 @@ struct LiveHuntSplitView: View {
                 return
             }
             guard activeTabId == nil || (client.isCrawling && webController.currentURLString.isEmpty),
-                  let first = browserTabs.first else { return }
+                  let first = readableTabs.first else { return }
             openTab(first, triggerSpiderEntry: true)
         }
         .onChange(of: client.results.count) { _, _ in
@@ -760,7 +765,7 @@ struct LiveHuntSplitView: View {
     private func handleIncomingResults() {
         for item in client.results {
             guard queuedResultIds.insert(item.id).inserted else { continue }
-            if activeTabId == nil {
+            if activeTabId == nil, item.type != .video {
                 openResultInRightBrowser(item)
             }
             let snippet = item.highlights?.first?.isEmpty == false
@@ -784,10 +789,10 @@ struct LiveHuntSplitView: View {
         autoRotateTask?.cancel()
         autoRotateTask = Task { @MainActor in
             var idx = 0
-            while !Task.isCancelled && client.isCrawling {
-                try? await Task.sleep(nanoseconds: 4_800_000_000)
-                guard !Task.isCancelled, client.isCrawling else { break }
-                let tabs = browserTabs
+            while !Task.isCancelled && (client.isCrawling || sim.needsAnimation) {  // until the last find is thrown
+                try? await Task.sleep(nanoseconds: 5_600_000_000)
+                guard !Task.isCancelled, client.isCrawling || sim.needsAnimation else { break }
+                let tabs = readableTabs
                 guard !tabs.isEmpty else { continue }
                 idx = (idx + 1) % tabs.count
                 guard tabs[idx].id != activeTabId else { continue }
