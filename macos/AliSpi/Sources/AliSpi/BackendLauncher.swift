@@ -27,6 +27,7 @@ final class BackendLauncher {
 
         var env = ProcessInfo.processInfo.environment
         env["ALISPI_PORT"] = String(port)
+        env["ALISPI_PARENT_PID"] = String(ProcessInfo.processInfo.processIdentifier)  // stops with the app
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONDONTWRITEBYTECODE"] = "1"  // never write into the signed app bundle
         if let repoRoot = Bundle.main.object(forInfoDictionaryKey: "AliSpiRepoRoot") as? String {

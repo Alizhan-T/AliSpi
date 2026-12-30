@@ -243,7 +243,7 @@ cp .env.example .env
 | `MAX_VIDEO_DOWNLOADS` | `3` | Число скачиваемых видео по умолчанию (`1–20`), если клиент не передал своё |
 | `SAFE_SEARCH` | `strict` | Режим фильтрации (`strict` \| `moderate` \| `off`) |
 | `BLOCKED_DOMAINS` | *(пусто)* | Дополнительный список доменов для исключения (через запятую) |
-| `GEMINI_API_KEY` / `GEMINI_MODEL` | `gemini-2.5-flash` | Опционально: Google Gemini для сводок и Q&A |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Опционально: Google Gemini для сводок и Q&A |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` | `gpt-4o-mini` | Опционально: OpenAI, OpenRouter, Groq или DeepSeek |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | `http://127.0.0.1:11434` | Опционально: 100% локальная офлайн-модель Ollama |
 | `GITHUB_TOKEN` | *(пусто)* | Повышает лимит GitHub Search API (30 запр./мин) |

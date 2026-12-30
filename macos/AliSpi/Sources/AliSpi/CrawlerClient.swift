@@ -295,7 +295,7 @@ final class CrawlerClient: ObservableObject {
 
         switch event {
         case "portal_open":
-            isCrawling = true
+            guard isCrawling else { break }  // stopped before the backend answered
             if let sid = dict["session_id"] as? String { sessionId = sid }
             let lang = (dict["target_lang"] as? String) == "en" ? TargetLang.en : .ru
             statusMessage = lang == .ru ? "Портал открыт — сканирую мир..." : "Portal open — scanning global web..."
@@ -439,10 +439,8 @@ final class CrawlerClient: ObservableObject {
             isAsking = false
             let msg = dict["message"] as? String ?? "Unknown error"
             let code = dict["code"] as? String ?? ""
-            if code == "safety_blocked" {
-                summary = msg
-                spiderEngine?.standBy()
-            }
+            summary = msg  // the status line is too narrow for a whole message
+            if code == "safety_blocked" { spiderEngine?.standBy() }
             statusMessage = msg
             pushLog("! \(msg)")
 

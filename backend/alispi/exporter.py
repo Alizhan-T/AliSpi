@@ -7,8 +7,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import time
+import urllib.parse
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
@@ -77,6 +79,7 @@ VIDEO_FAILURES = {
     "live": ("прямой эфир или превью", "live broadcast or short preview"),
     "timeout": ("скачивание зависло", "download stalled"),
     "protected": ("защищено от скачивания", "DRM-protected"),
+    "limited": ("YouTube временно ограничил загрузки, попробуй позже", "YouTube is limiting downloads for now, try later"),
     "login": ("нужен вход на сайт", "login required"),
     "unsupported": ("сайт не поддерживается", "site not supported"),
     "error": ("ошибка сайта или сети", "site or network error"),
@@ -92,11 +95,27 @@ def _classify_failure(stderr: str) -> str:
     low = stderr.lower()
     if "drm" in low:
         return "protected"
+    if "not a bot" in low:  # YouTube asks this when one address has downloaded a lot
+        return "limited"
     if any(mark in low for mark in ("sign in", "log in", "login", "private video", "cookies", "members-only")):
         return "login"
     if "unsupported url" in low:
         return "unsupported"
     return "error"
+
+
+def _is_youtube(url: str) -> bool:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+
+
+async def _kill_with_helpers(proc: asyncio.subprocess.Process) -> None:
+    """yt-dlp leads its own process group, so ffmpeg stops together with it."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        proc.kill()
+    await proc.wait()
 
 
 def _progress_fraction(line: str) -> float | None:
@@ -218,6 +237,7 @@ async def _run_ytdlp_once(
             env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True,
         )
         assert proc.stdout
         last_report = 0.0
@@ -242,7 +262,7 @@ async def _run_ytdlp_once(
             return "timeout"
         finally:
             if proc.returncode is None:  # stalled or the crawl was cancelled
-                proc.kill()
+                await _kill_with_helpers(proc)
         if saved and Path(saved).exists():
             return None
         if proc.returncode == 0:
@@ -378,6 +398,8 @@ async def export_crawl_to_folder(
         if on_video:
             await on_video(succeeded, goal, best_progress)
 
+    waiting = list(enumerate(videos_to_download))
+
     async def _download(index: int, r: CrawlResult) -> None:
         nonlocal succeeded
         extra_kwargs: dict[str, Any] = {}
@@ -389,6 +411,8 @@ async def export_crawl_to_folder(
         if reason:
             label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
             failures.append({"title": r.translated_title, "url": r.url, "reason": label})
+            if reason == "limited":  # more attempts would only prolong the limit
+                waiting[:] = [item for item in waiting if not _is_youtube(item[1].url)]
             await _report(index, 0.0)  # a backup takes this place
         else:
             succeeded += 1
@@ -397,7 +421,6 @@ async def export_crawl_to_folder(
     if goal:
         if on_video:
             await on_video(0, goal, 0.0)
-        waiting = list(enumerate(videos_to_download))
         running: set[asyncio.Task[None]] = set()
         try:
             while True:
@@ -413,11 +436,11 @@ async def export_crawl_to_folder(
             for task in running:
                 task.cancel()
             await asyncio.gather(*running, return_exceptions=True)
+            for leftover in videos_dir.iterdir():
+                if leftover.is_file() and _LEFTOVER_RE.search(leftover.name):
+                    leftover.unlink(missing_ok=True)
         if on_video:
             await on_video(succeeded, goal, 1.0)
-        for leftover in videos_dir.iterdir():
-            if leftover.is_file() and _LEFTOVER_RE.search(leftover.name):
-                leftover.unlink(missing_ok=True)
     downloaded_count = succeeded
 
     # 4. Top-level SUMMARY.md

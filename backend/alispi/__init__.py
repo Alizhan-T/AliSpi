@@ -1,3 +1,3 @@
 """AliSpi — Multilingual Web, GitHub, Video, Forum & Paper AI Crawler."""
 
-__version__ = "0.3.3"
+__version__ = "0.3.4"

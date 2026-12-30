@@ -17,7 +17,7 @@ from .config import RuntimeConfig
 from .exporter import export_crawl_to_folder
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .relevance import detect_lang, is_relevant, resolve_languages, score
-from .safety import check_query_safety, effective_safe_search, is_safe_candidate
+from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt, fetch_page_videos
 from .sources.forums import search_forums
@@ -121,8 +121,7 @@ class CrawlEngine:
         session_id = uuid.uuid4().hex[:10]
         req = req.model_copy(update={"languages": resolve_languages(req.query, req.languages)})
 
-        verdict = check_query_safety(req.query, safe_search=self.cfg.safe_search)
-        if not verdict.allowed:
+        async def _blocked(verdict: SafetyVerdict) -> CrawlResponse:
             msg = verdict.message(req.target_lang)
             await send({"event": "error", "code": "safety_blocked", "message": msg})
             return CrawlResponse(
@@ -137,6 +136,10 @@ class CrawlEngine:
                 results=[],
             )
 
+        verdict = check_query_safety(req.query, safe_search=self.cfg.safe_search)
+        if not verdict.allowed:
+            return await _blocked(verdict)
+
         await send({
             "event": "portal_open",
             "session_id": session_id,
@@ -150,6 +153,12 @@ class CrawlEngine:
         async with httpx.AsyncClient(follow_redirects=True, timeout=self.cfg.http_timeout) as client:
             translator = TranslatorSynthesizer(self.cfg, client)
             progress = ProgressReporter(send, waves=2 if req.deep_research and not req.browser_mode else 1)
+
+            # The word lists know Russian and English, so queries in other languages are judged by their translation
+            english = await translator.translate_text(req.query, "EN")
+            verdict = check_query_safety(english, safe_search=self.cfg.safe_search)
+            if not verdict.allowed:
+                return await _blocked(verdict)
 
             if req.browser_mode:
                 return await self._run_browser(client, translator, req, send, session_id, started, progress)

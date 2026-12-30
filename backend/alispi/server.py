@@ -118,7 +118,18 @@ async def crawl_ws(ws: WebSocket) -> None:
     await ws.accept()
     engine = CrawlEngine(config)
     current_task: asyncio.Task | None = None
+    answers: set[asyncio.Task] = set()
     last_session_id = ""
+
+    async def _answer(question: str, lang: str, sid: str) -> None:
+        try:
+            ans = await engine.ask(question, lang, session_id=sid)
+            await ws.send_json({"event": "ask_answer", "payload": ans.model_dump()})
+        except Exception as exc:
+            try:
+                await ws.send_json({"event": "error", "message": str(exc)})
+            except Exception:
+                pass  # the app has closed the connection
 
     try:
         while True:
@@ -141,8 +152,10 @@ async def crawl_ws(ws: WebSocket) -> None:
                 sid = str(payload.get("session_id", "") or last_session_id)
                 if not question:
                     continue
-                ans = await engine.ask(question, t_lang, session_id=sid)
-                await ws.send_json({"event": "ask_answer", "payload": ans.model_dump()})
+                # In the background: an LLM may think for a long time, and "cancel" must work meanwhile
+                answer = asyncio.create_task(_answer(question, t_lang, sid))
+                answers.add(answer)
+                answer.add_done_callback(answers.discard)
                 continue
 
             if current_task and not current_task.done():
@@ -186,8 +199,8 @@ async def crawl_ws(ws: WebSocket) -> None:
 
             current_task = asyncio.create_task(_run_crawl())
     except WebSocketDisconnect:
-        if current_task and not current_task.done():
-            current_task.cancel()
-    except Exception:
-        if current_task and not current_task.done():
-            current_task.cancel()
+        pass
+    finally:
+        for task in (current_task, *answers):
+            if task and not task.done():
+                task.cancel()

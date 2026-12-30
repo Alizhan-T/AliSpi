@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.4
+
+- **YouTube limits:** when YouTube temporarily limits downloads, AliSpi stops asking it, moves on to other sites and says so, instead of "login required".
+- **Stopping a search really stops it:** background video processing ends, unfinished files are removed, and the search can be stopped while an answer is being written.
+- **No leftovers after a crash or force quit:** the local backend stops with the app, so the next version never talks to an old one.
+- **Gemini:** answers no longer come back empty, and the default model is now `gemini-3.5-flash-lite`, because new keys may not have access to 2.5.
+- **Safety:** queries in any language are also checked by their English translation.
+- Error messages are shown in full in Live Reader.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.3
 
 - **Full videos first:** Shorts and videos under a minute now rank below full-length ones, in both normal and Browser Mode. Ask for "shorts" or «короткие видео» and they come first as before.

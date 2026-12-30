@@ -330,10 +330,11 @@ class TranslatorSynthesizer:
                 )
                 resp = await self.client.post(
                     url,
-                    params={"key": self.cfg.gemini_api_key},
+                    headers={"x-goog-api-key": self.cfg.gemini_api_key},
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.3},
+                        # The limit also covers the model's hidden thinking: without spare room the answer comes back empty
+                        "generationConfig": {"maxOutputTokens": max_tokens + 2048, "temperature": 0.3},
                     },
                     timeout=14.0,
                 )

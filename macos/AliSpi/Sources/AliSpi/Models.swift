@@ -198,7 +198,7 @@ struct AskAnswerPayload: Codable, Equatable {
 struct BackendConfigStatus: Codable {
     var llmProvider: String = "none"
     var geminiConfigured: Bool = false
-    var geminiModel: String = "gemini-2.5-flash"
+    var geminiModel: String = "gemini-3.5-flash-lite"
     var openaiConfigured: Bool = false
     var openaiBaseUrl: String = "https://api.openai.com/v1"
     var openaiModel: String = "gpt-4o-mini"

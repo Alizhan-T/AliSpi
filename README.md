@@ -243,7 +243,7 @@ cp .env.example .env
 | `MAX_VIDEO_DOWNLOADS` | `3` | Default video download count (`1–20`) when not overridden by client |
 | `SAFE_SEARCH` | `strict` | SafeSearch level (`strict` \| `moderate` \| `off`) |
 | `BLOCKED_DOMAINS` | *(empty)* | Extra comma-separated domains to exclude |
-| `GEMINI_API_KEY` / `GEMINI_MODEL` | `gemini-2.5-flash` | Optional Google Gemini LLM for synthesis & Q&A |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Optional Google Gemini LLM for synthesis & Q&A |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` | `gpt-4o-mini` | Optional OpenAI, OpenRouter, Groq, or DeepSeek endpoint |
 | `OLLAMA_URL` / `OLLAMA_MODEL` | `http://127.0.0.1:11434` | Optional 100% offline local Ollama model |
 | `GITHUB_TOKEN` | *(empty)* | Raises GitHub Search API rate limit (30 req/min) |
