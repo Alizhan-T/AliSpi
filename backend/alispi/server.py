@@ -178,6 +178,7 @@ async def crawl_ws(ws: WebSocket) -> None:
                     deep_research=bool(payload.get("deep_research", False)),
                     save_to_folder=bool(payload.get("save_to_folder", True)),
                     download_videos=bool(payload.get("download_videos", True)),
+                    save_code=bool(payload.get("save_code", True)),
                     browser_mode=bool(payload.get("browser_mode", False)),
                     max_videos=int(payload.get("max_videos", config.max_video_downloads)),
                     allow_adult=payload.get("allow_adult") is True,

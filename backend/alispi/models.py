@@ -20,6 +20,7 @@ class CrawlRequest(BaseModel):
     save_to_folder: bool = True
     download_videos: bool = True
     browser_mode: bool = False  # drive the real installed browsers in visible windows
+    save_code: bool = True
     max_videos: int = Field(default=3, ge=0, le=20)  # how many videos to download
     allow_adult: bool = False  # the user confirmed being 18+; unlocks only explicitly adult queries
 

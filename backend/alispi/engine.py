@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from .config import RuntimeConfig
+from .enrich import enrich_results
 from .exporter import export_crawl_to_folder, site_of
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
 from .relevance import detect_lang, is_relevant, resolve_languages, score
@@ -463,7 +464,7 @@ class CrawlEngine:
         )
 
         # 5. Auto-export into organized local Desktop folder (+ optional MP4 downloads)
-        export_path = ""
+        export_path = report_path = ""
         videos_downloaded = 0
         video_failures: list[dict[str, str]] = []
         save_error = ""
@@ -511,7 +512,12 @@ class CrawlEngine:
                     max_video_downloads=req.max_videos,
                     on_video=lambda done, total, part: progress.report("video", done, total, part=part),
                     more_videos=_more_videos,
+                    enrich=lambda found, names, folders: enrich_results(
+                        translator.client, self.cfg, found, names, folders, save_code=req.save_code
+                    ),
+                    summary_is_prose=self.cfg.active_llm_provider != "none",
                 )
+                report_path = exp["report_path"]
                 session_memory.save(session_id, all_results)  # now with the videos found on other sites
                 video_failures = exp["video_failures"]
                 export_path = exp["export_path"]
@@ -519,6 +525,7 @@ class CrawlEngine:
                 await send({
                     "event": "export_ready",
                     "export_path": export_path,
+                    "report_path": report_path,
                     "files_saved": exp["files_saved"],
                     "videos_downloaded": videos_downloaded,
                 })

@@ -1,0 +1,47 @@
+(() => {
+  const $ = (s, root = document) => [...root.querySelectorAll(s)];
+  const finds = $('.find').map(el => ({ el, text: el.textContent.toLowerCase() }));
+  const input = document.querySelector('.search input');
+  const filters = $('nav button');
+
+  const show = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const kind = filters.find(b => b.getAttribute('aria-pressed') === 'true')?.dataset.kind;
+    let any = false;
+    for (const { el, text } of finds) {
+      const fits = (!kind || el.closest('.kind').dataset.kind === kind) && words.every(w => text.includes(w));
+      el.hidden = !fits;
+      any ||= fits;
+    }
+    for (const section of $('.kind')) section.hidden = !section.querySelector('.find:not([hidden])');
+    for (const table of $('.wide')) table.hidden = words.length > 0;
+    const points = document.querySelector('.points');
+    if (points) points.hidden = Boolean(kind || words.length);
+    document.querySelector('.empty').hidden = any;
+  };
+  input.addEventListener('input', show);
+  for (const button of filters) button.addEventListener('click', () => {
+    const on = button.getAttribute('aria-pressed') !== 'true';
+    filters.forEach(b => b.setAttribute('aria-pressed', String(b === button && on)));
+    show();
+  });
+
+  document.querySelector('.pdf').addEventListener('click', () => print());
+
+  for (const button of $('.copy')) button.addEventListener('click', async () => {
+    const text = (button.parentElement.querySelector('pre, p')).textContent;
+    const label = button.textContent;
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) {  // pages opened from a folder may not use the clipboard directly
+      const area = Object.assign(document.createElement('textarea'), { value: text });
+      document.body.append(area); area.select(); document.execCommand('copy'); area.remove();
+    }
+    button.textContent = document.documentElement.lang === 'ru' ? 'Скопировано' : 'Copied';
+    setTimeout(() => { button.textContent = label; }, 1600);
+  });
+
+  // A link from the main points may lead to a find that the filter has hidden
+  for (const ref of $('.ref, table a')) ref.addEventListener('click', () => {
+    filters.forEach(b => b.setAttribute('aria-pressed', 'false')); input.value = ''; show();
+  });
+})();

@@ -1,4 +1,4 @@
-"""Automatic research folder exporter: creates organized folders with Markdown notes, .webloc links, and optional MP4 videos."""
+"""Saves a finished search as a folder: one page to open, project facts and code, PDFs, full texts and MP4 videos."""
 
 from __future__ import annotations
 
@@ -17,15 +17,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import report
+from .enrich import project_state
 from .models import CrawlResult, TargetLang
 
 log = logging.getLogger("uvicorn.error")
-
-
-def _safe_slug(text: str, max_len: int = 42) -> str:
-    cleaned = re.sub(r"[^\w\s-]", "", (text or "").strip(), flags=re.UNICODE)
-    cleaned = re.sub(r"[\s_-]+", "_", cleaned).strip("_")
-    return (cleaned[:max_len] or "crawl").strip("_")
 
 
 def _clean_folder_name(query: str, max_len: int = 48) -> str:
@@ -48,26 +44,30 @@ def _unique_folder(base_dir: Path, name: str) -> Path:
     return root / f"{name} ({idx})"
 
 
-def _write_webloc(path: Path, url: str) -> None:
-    """Create a native macOS .webloc internet shortcut file."""
-    escaped = (
-        url.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
-    plist = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-        '<plist version="1.0">\n'
-        "<dict>\n"
-        "\t<key>URL</key>\n"
-        f"\t<string>{escaped}</string>\n"
-        "</dict>\n"
-        "</plist>\n"
-    )
-    path.write_text(plist, encoding="utf-8")
+FOLDERS = {
+    "ru": {
+        "github": "Проекты", "paper": "Наука", "article": "Статьи", "video": "Видео", "forum": "Обсуждения",
+        "images": "Картинки", "data": "Данные", "page": "Открой меня.html", "about": "Описание.md", "notes": "Отчёт.md", "references": "Литература.txt",
+    },
+    "en": {
+        "github": "Projects", "paper": "Papers", "article": "Articles", "video": "Videos", "forum": "Discussions",
+        "images": "Images", "data": "Data", "page": "Open me.html", "about": "About.md", "notes": "Report.md", "references": "References.txt",
+    },
+}
+
+
+def _file_names(results: list[CrawlResult], taken: set[str]) -> dict[str, str]:
+    """A readable file name for every result; finds with the same title are told apart by a number."""
+    names: dict[str, str] = {}
+    for r in results:
+        title = r.original_title.split("/")[-1] if r.type == "github" else r.translated_title
+        base = _clean_folder_name(re.sub(r"[#%\[\]{}^|`]+", " ", title), 70)
+        name, number = base, 2
+        while name.lower() in taken:
+            name, number = f"{base} ({number})", number + 1
+        taken.add(name.lower())
+        names[r.id] = name
+    return names
 
 
 START_SECONDS = 90  # to open the page and find the stream
@@ -215,6 +215,7 @@ async def _run_ytdlp_once(
     referer: str = "",
     impersonate: bool = False,
     title: str = "",
+    saved_files: list[Path] | None = None,
 ) -> str | None:
     ffmpeg = _find_ffmpeg()
     node = _find_node()
@@ -302,6 +303,8 @@ async def _run_ytdlp_once(
             if proc.returncode is None:  # stalled or the crawl was cancelled
                 await _kill_with_helpers(proc)
         if saved and Path(saved).exists():
+            if saved_files is not None:
+                saved_files.append(Path(saved))
             return None
         if proc.returncode == 0:
             # yt-dlp exits with 0 both when --match-filters rejects a video and when --max-filesize does
@@ -321,19 +324,20 @@ async def _download_video_mp4(
     on_fraction: Callable[[float], Awaitable[None]] | None = None,
     referer: str = "",
     title: str = "",
+    saved_files: list[Path] | None = None,
 ) -> str | None:
     """Download one video via yt-dlp, retrying once the way a browser connects if the site did not answer properly."""
     if max_bytes <= 0:
         return "no_space"
     began = time.monotonic()
     reason = await _run_ytdlp_once(
-        url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=False, title=title
+        url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=False, title=title, saved_files=saved_files
     )
     if reason == "unreachable" and time.monotonic() - began > QUICK_FAILURE_SECONDS:
         return reason  # the site is silent, so waiting for it again is pointless
     if reason in _RETRY_AS_BROWSER:
         reason = await _run_ytdlp_once(
-            url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=True, title=title
+            url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=True, title=title, saved_files=saved_files
         )
     return reason
 
@@ -349,23 +353,29 @@ async def export_crawl_to_folder(
     max_video_downloads: int = 3,
     on_video: Callable[[int, int, float], Awaitable[None]] | None = None,
     more_videos: Callable[[int, set[str]], Awaitable[list[CrawlResult]]] | None = None,
+    enrich: Callable[[list[CrawlResult], dict[str, str], dict[str, Path]], Awaitable[None]] | None = None,
+    summary_is_prose: bool = False,
 ) -> dict[str, Any]:
-    """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s.
+    """Create a folder with the report page, texts, code, PDFs and optional MP4s.
+
+    enrich(results, file names, folders) completes the finds from the network before they are written.
 
     more_videos(missing, sites that failed) is asked for replacements while videos are still missing; they join `results`.
     """
     out_dir = _unique_folder(base_dir, _clean_folder_name(query))
 
-    articles_dir = out_dir / "articles"
-    github_dir = out_dir / "github"
-    videos_dir = out_dir / "videos"
-    video_links_dir = videos_dir / "links"
-    for d in (out_dir, articles_dir, github_dir, videos_dir):
-        d.mkdir(parents=True, exist_ok=True)
+    names_of = FOLDERS[target_lang]
+    folders = {kind: out_dir / names_of[kind] for kind in ("github", "paper", "article", "video", "forum", "images", "data")}
+    videos_dir = folders["video"]
+    folders["data"].mkdir(parents=True, exist_ok=True)
+    taken: set[str] = set()
+    files = _file_names(results, taken)
+    if enrich:
+        await enrich(results, files, folders)
 
     # 1. results.json
     def _write_json() -> None:
-        (out_dir / "results.json").write_text(
+        (folders["data"] / "results.json").write_text(
             json.dumps(
                 {
                     "query": query,
@@ -373,69 +383,52 @@ async def export_crawl_to_folder(
                     "expanded_queries": expanded_queries,
                     "summary": summary,
                     "count": len(results),
-                    "results": [r.model_dump() for r in results],
+                    "results": [{**r.model_dump(), "extra": {k: v for k, v in r.extra.items() if k != "readme"}} for r in results],
                 },
                 ensure_ascii=False,
                 indent=2,
+                default=lambda path: os.path.relpath(path, out_dir) if isinstance(path, Path) else str(path),
             ),
             encoding="utf-8",
         )
 
     _write_json()
 
-    # 2. Per-item organized notes, shortcuts & clone commands
-    clone_lines: list[str] = ["#!/usr/bin/env bash", "set -e", ""]
-    videos_to_download: list[CrawlResult] = []
+    # 2. Texts worth keeping: full articles, project descriptions, discussions
+    notes: dict[str, Path] = {}
+    videos_to_download = [r for r in results if r.type == "video"] if download_videos else []
 
-    def _write_notes(idx: int, r: CrawlResult) -> None:
-        fname = f"{idx:02d}_{r.original_lang}_{_safe_slug(r.translated_title, 36)}"
-        highlights_md = "\n".join(f"- {h}" for h in (r.highlights or []))
-        note_md = (
-            f"# {r.translated_title}\n\n"
-            f"- **Source:** {r.source} (`{r.original_lang} → {r.target_lang.upper()}`)\n"
-            f"- **URL:** {r.url}\n"
-            f"- **Meta:** {r.meta}\n\n"
-            f"## Summary\n\n{r.translated_snippet}\n\n"
+    def _write_note(r: CrawlResult) -> None:
+        if r.type in ("video", "paper"):
+            return
+        text = str(r.extra.get("readme") or r.extra.get("page_text") or "")
+        facts = [f"- {r.url}", *([f"- {r.meta}"] if r.meta else [])]
+        if r.type == "github" and "pushed_at" in r.extra:
+            facts.append(f"- {report.state_text(target_lang, project_state(r.extra))}")
+        note = "\n".join([f"# {r.translated_title}", "", *facts, "", r.translated_snippet, ""])
+        if r.original_snippet != r.translated_snippet:
+            note += f"\n> {r.original_title}\n>\n> {r.original_snippet}\n"
+        if text:
+            note += f"\n---\n\n{text}\n"
+        folder = folders[r.type] / files[r.id] if r.type == "github" else folders[r.type]
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / (names_of["about"] if r.type == "github" else f"{files[r.id]}.md")
+        path.write_text(note, encoding="utf-8")
+        notes[r.id] = path
+
+    for result in results:
+        _write_note(result)
+
+    papers = [r for r in results if r.type == "paper"]
+    if papers:
+        folders["paper"].mkdir(parents=True, exist_ok=True)
+        today = datetime.now().date()
+        style = (lambda r: report.citations.gost(r, today)) if target_lang == "ru" else report.citations.apa
+        entries = sorted((style(r) for r in papers), key=str.lower)
+        (folders["paper"] / names_of["references"]).write_text(
+            "\n".join(f"{i}. {entry}" for i, entry in enumerate(entries, start=1)) + "\n", encoding="utf-8"
         )
-        if highlights_md:
-            note_md += f"## Highlights\n\n{highlights_md}\n\n"
-        if r.original_title != r.translated_title or r.original_snippet != r.translated_snippet:
-            note_md += f"## Original ({r.original_lang})\n\n**{r.original_title}**\n\n{r.original_snippet}\n\n"
-
-        page_text = (r.extra or {}).get("page_text")
-        if page_text:
-            note_md += f"## Full text\n\n{page_text}\n\n"
-
-        if r.type == "github":
-            code = (r.extra or {}).get("code", "")
-            if code:
-                note_md += f"## Clone / Install\n\n```bash\n{code}\n```\n"
-                if code.startswith("git clone "):
-                    clone_lines.append(code)
-            (github_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
-            _write_webloc(github_dir / f"{fname}.webloc", r.url)
-
-        elif r.type == "video":
-            timestamps = (r.extra or {}).get("timestamps") or []
-            if timestamps:
-                note_md += "## Timestamps\n\n" + "\n".join(f"- {ts}" for ts in timestamps) + "\n"
-            video_links_dir.mkdir(parents=True, exist_ok=True)
-            (video_links_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
-            _write_webloc(video_links_dir / f"{fname}.webloc", r.url)
-            if download_videos:
-                videos_to_download.append(r)
-
-        else:
-            (articles_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
-            _write_webloc(articles_dir / f"{fname}.webloc", r.url)
-
-    for number, result in enumerate(results, start=1):
-        _write_notes(number, result)
-
-    if len(clone_lines) > 3:
-        clone_script = github_dir / "clone_all.sh"
-        clone_script.write_text("\n".join(clone_lines) + "\n", encoding="utf-8")
-        clone_script.chmod(0o755)
+        (folders["paper"] / "references.bib").write_text("\n\n".join(report.citations.bibtex(r) for r in papers) + "\n", encoding="utf-8")
 
     # 3. Optional real MP4 downloads via yt-dlp (pulls backup candidates if earlier ones fail on blocked hosts)
     failures: list[dict[str, str]] = []
@@ -445,7 +438,9 @@ async def export_crawl_to_folder(
     fractions: dict[int, float] = {}
     succeeded = 0
     best_progress = 0.0
-    max_bytes = (shutil.disk_usage(videos_dir).free - KEEP_FREE_BYTES) // max(1, goal)
+    if goal:
+        videos_dir.mkdir(parents=True, exist_ok=True)
+    max_bytes = (shutil.disk_usage(out_dir).free - KEEP_FREE_BYTES) // max(1, goal)
 
     async def _report(index: int, fraction: float) -> None:
         nonlocal best_progress
@@ -466,7 +461,12 @@ async def export_crawl_to_folder(
             extra_kwargs["referer"] = referer
         if _DIRECT_MEDIA_URL_RE.search(r.url) and r.translated_title:
             extra_kwargs["title"] = r.translated_title
-        reason = await _download_video_mp4(r.url, videos_dir, max_bytes, lambda f: _report(index, f), **extra_kwargs)
+        saved_files: list[Path] = []
+        reason = await _download_video_mp4(
+            r.url, videos_dir, max_bytes, lambda f: _report(index, f), saved_files=saved_files, **extra_kwargs
+        )
+        if saved_files:
+            r.extra["video_file"] = saved_files[-1]
         if reason:
             label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
             failures.append({"title": r.translated_title, "url": r.url, "reason": label})
@@ -497,7 +497,7 @@ async def export_crawl_to_folder(
                         more_videos = None
                     for result in found:
                         results.append(result)
-                        _write_notes(len(results), result)
+                        files.update(_file_names([result], taken))
                         waiting.append((len(results) + len(videos_to_download), result))
                     continue
                 if not running:
@@ -514,6 +514,11 @@ async def export_crawl_to_folder(
                     leftover.unlink(missing_ok=True)
         if on_video:
             await on_video(succeeded, goal, 1.0)
+        extra_saved = [r for r in results if r.extra.get("video_file") and "image_file" not in r.extra]
+        if enrich and extra_saved:
+            await enrich(extra_saved, files, folders)  # covers for the videos found later
+        if not any(videos_dir.iterdir()):
+            videos_dir.rmdir()
     downloaded_count = succeeded
     _write_json()
 
@@ -525,7 +530,23 @@ async def export_crawl_to_folder(
         "reason": "не открываются из этой сети" if target_lang == "ru" else "cannot be reached from this network",
     }] if skipped else []
 
-    # 4. Top-level SUMMARY.md
+    shown = _shown_failures(failures) + silent if succeeded < goal else []
+    page = out_dir / names_of["page"]
+    page.write_text(
+        report.build(report.Report(
+            folder=out_dir,
+            query=query,
+            lang=target_lang,
+            results=results,
+            expanded=expanded_queries,
+            summary=summary if summary_is_prose else "",
+            failures=shown,
+            notes=notes,
+        )),
+        encoding="utf-8",
+    )
+
+    # The same as plain Markdown, for note apps
     lines = [
         f"# 🕷️ AliSpi Research: {query}",
         "",
@@ -551,12 +572,13 @@ async def export_crawl_to_folder(
         lines.append(f"{idx}. **[{r.type.upper()} | {r.original_lang}]** [{r.translated_title}]({r.url}) — *{r.source}* ({r.meta})")
         if r.translated_snippet:
             lines.append(f"   > {r.translated_snippet[:240]}")
-    (out_dir / "SUMMARY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (folders["data"] / names_of["notes"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     return {
         "export_path": str(out_dir),
         "files_saved": len(results),
         "videos_downloaded": downloaded_count,
         # With enough backups a failed candidate is not a problem worth showing
-        "video_failures": _shown_failures(failures) + silent if succeeded < goal else [],
+        "video_failures": shown,
+        "report_path": str(page),
     }

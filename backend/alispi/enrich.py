@@ -1,0 +1,239 @@
+"""Completes the finds before they are saved: project facts and code, open-access PDFs, full article texts, covers."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import urllib.parse
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from .config import RuntimeConfig
+from .models import CrawlResult
+from .sources.fetcher import DEFAULT_HEADERS
+
+log = logging.getLogger("uvicorn.error")
+
+MAX_CODE_BYTES = 60 * 1024**2
+MAX_PDF_BYTES = 50 * 1024**2
+MAX_IMAGE_BYTES = 6 * 1024**2
+MAX_HTML_BYTES = 6 * 1024**2
+TOTAL_SECONDS = 60
+
+_INSTALL_RE = re.compile(
+    r"^\s*(?:\$\s*)?((?:python3? -m )?pip3? install |uv (?:pip install|add|tool install) |uvx |pipx install |npm (?:install|i) |npx |pnpm add |yarn add |"
+    r"brew install |docker (?:run|pull|compose) |cargo install |go install |conda install |curl [^\n]*\| ?(?:ba)?sh)[^\n]*",
+    re.M,
+)
+_KEY_RE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:API_KEY|TOKEN|SECRET|ACCESS_KEY)\b")
+
+
+async def _download(client: httpx.AsyncClient, url: str, limit: int, headers: dict[str, str] | None = None) -> tuple[bytes, str]:
+    """The body and its content type, or nothing when the file is missing or larger than the limit."""
+    try:
+        async with client.stream("GET", url, headers=headers or DEFAULT_HEADERS, timeout=httpx.Timeout(20, connect=8)) as resp:
+            if resp.status_code != 200 or int(resp.headers.get("content-length") or 0) > limit:
+                return b"", ""
+            parts: list[bytes] = []
+            size = 0
+            async for chunk in resp.aiter_bytes():
+                size += len(chunk)
+                if size > limit:
+                    return b"", ""
+                parts.append(chunk)
+            return b"".join(parts), resp.headers.get("content-type", "").lower()
+    except (httpx.HTTPError, ValueError):
+        return b"", ""
+
+
+# --- Projects -----------------------------------------------------------------------------------------------------------
+
+
+def repo_facts(repo: dict[str, Any]) -> dict[str, Any]:
+    """The part of GitHub's answer that helps to decide whether a project is worth trying."""
+    return {
+        "stars": repo.get("stargazers_count") or 0,
+        "forks": repo.get("forks_count") or 0,
+        "language": repo.get("language") or "",
+        "license": (repo.get("license") or {}).get("spdx_id") or "",
+        "pushed_at": repo.get("pushed_at") or "",
+        "created_at": repo.get("created_at") or "",
+        "archived": bool(repo.get("archived")),
+        "homepage": repo.get("homepage") or "",
+        "size_kb": repo.get("size") or 0,
+    }
+
+
+def project_state(facts: dict[str, Any], now: datetime | None = None) -> str:
+    """alive, slow, abandoned, archived or unknown, judged by the last change to the code."""
+    if facts.get("archived"):
+        return "archived"
+    try:
+        pushed = datetime.fromisoformat(str(facts.get("pushed_at")).replace("Z", "+00:00"))
+    except ValueError:
+        return "unknown"
+    days = ((now or datetime.now(timezone.utc)) - pushed).days
+    return "alive" if days <= 90 else "slow" if days <= 365 else "abandoned"
+
+
+def readme_hints(readme: str) -> dict[str, list[str]]:
+    """Install commands and the names of keys the project asks for."""
+    blocks = "\n".join(re.findall(r"```[^\n]*\n(.*?)```", readme, re.S)) or readme
+    install = [re.sub(r"^\s*\$\s*", "", m.group(0)).strip()[:160] for m in _INSTALL_RE.finditer(blocks)]
+    return {
+        "install": list(dict.fromkeys(install))[:3],
+        "keys": list(dict.fromkeys(_KEY_RE.findall(readme)))[:6],
+    }
+
+
+async def _project(client: httpx.AsyncClient, cfg: RuntimeConfig, r: CrawlResult, folder: Path, save_code: bool) -> None:
+    match = re.match(r"https?://(?:www\.)?github\.com/([\w.-]+/[\w.-]+)", r.url)
+    if not match:
+        return
+    name = match.group(1).removesuffix(".git")
+    if "pushed_at" not in r.extra:
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "AliSpi"}
+        if cfg.github_token:
+            headers["Authorization"] = f"Bearer {cfg.github_token}"
+        body, _ = await _download(client, f"https://api.github.com/repos/{name}", 2 * 1024**2, headers)
+        if body:
+            r.extra.update(repo_facts(json.loads(body)))
+    for file in ("README.md", "readme.md", "README.rst"):
+        body, _ = await _download(client, f"https://raw.githubusercontent.com/{name}/HEAD/{file}", 2 * 1024**2)
+        if body:
+            readme = body.decode("utf-8", errors="replace")
+            r.extra.update(readme_hints(readme))
+            r.extra["readme"] = readme
+            break
+    if save_code and r.extra.get("size_kb", 0) * 1024 < MAX_CODE_BYTES * 3:
+        body, _ = await _download(client, f"https://codeload.github.com/{name}/zip/HEAD", MAX_CODE_BYTES)
+        if body.startswith(b"PK"):
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / f"{name.split('/')[-1]}.zip"
+            target.write_bytes(body)  # saved for reading, never unpacked or run
+            r.extra["code_file"] = target
+
+
+async def _model(client: httpx.AsyncClient, r: CrawlResult) -> None:
+    body, _ = await _download(client, "https://huggingface.co/api/models/" + r.url.split("huggingface.co/", 1)[-1], 4 * 1024**2)
+    if not body:
+        return
+    data = json.loads(body)
+    tags = data.get("tags") or []
+    r.extra.update({
+        "license": next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), ""),
+        "pushed_at": data.get("lastModified") or "",
+        "parameters": (data.get("safetensors") or {}).get("total") or 0,
+        "bytes": data.get("usedStorage") or 0,
+        "task": data.get("pipeline_tag") or "",
+    })
+
+
+# --- Papers ------------------------------------------------------------------------------------------------------------
+
+
+async def _paper(client: httpx.AsyncClient, r: CrawlResult, folder: Path, name: str) -> None:
+    pdf = str(r.extra.get("pdf") or "")
+    if not pdf.startswith("http"):
+        return
+    body, _ = await _download(client, pdf, MAX_PDF_BYTES)
+    if body[:1024].lstrip().startswith(b"%PDF"):  # some publishers answer with a web page instead
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{name}.pdf"
+        target.write_bytes(body)
+        r.extra["pdf_file"] = target
+
+
+# --- Articles ----------------------------------------------------------------------------------------------------------
+
+
+def read_article(html: str, url: str) -> dict[str, str]:
+    """Title, author, date and the text itself, without menus and advertising."""
+    import trafilatura
+
+    text = trafilatura.extract(
+        html, url=url, output_format="markdown", include_comments=False, include_images=False, include_links=False, favor_precision=True
+    ) or ""
+    meta = trafilatura.extract_metadata(html, default_url=url)
+    return {
+        "text": text.strip(),
+        "author": (getattr(meta, "author", None) or "").strip()[:120],
+        "date": (getattr(meta, "date", None) or "").strip(),
+        "image": (getattr(meta, "image", None) or "").strip(),
+        "site": (getattr(meta, "sitename", None) or "").strip()[:60],
+    }
+
+
+async def _image(client: httpx.AsyncClient, url: str, folder: Path, name: str) -> Path | None:
+    if not url.startswith("http"):
+        return None
+    body, kind = await _download(client, url, MAX_IMAGE_BYTES)
+    ending = next((e for t, e in (("jpeg", ".jpg"), ("png", ".png"), ("webp", ".webp"), ("gif", ".gif")) if t in kind), "")
+    if not body or not ending:
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{name}{ending}"
+    target.write_bytes(body)
+    return target
+
+
+async def _article(client: httpx.AsyncClient, r: CrawlResult, images: Path, name: str) -> None:
+    body, kind = await _download(client, r.url, MAX_HTML_BYTES)
+    if body and "html" in kind:
+        charset = re.search(r"charset=([\w-]+)", kind)
+        try:
+            html = body.decode(charset.group(1) if charset else "utf-8", errors="replace")
+        except LookupError:
+            html = body.decode("utf-8", errors="replace")
+        found = await asyncio.to_thread(read_article, html, r.url)
+        if len(found["text"]) > len(str(r.extra.get("page_text") or "")):
+            r.extra["page_text"] = found["text"]
+        r.extra.update({k: found[k] for k in ("author", "date", "site") if found[k]})
+        if found["image"]:
+            r.extra["image_file"] = await _image(client, urllib.parse.urljoin(r.url, found["image"]), images, name)
+
+
+async def _video(client: httpx.AsyncClient, r: CrawlResult, images: Path, name: str) -> None:
+    if video_id := r.extra.get("video_id"):
+        r.extra["image_file"] = await _image(client, f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg", images, name)
+
+
+async def enrich_results(
+    client: httpx.AsyncClient,
+    cfg: RuntimeConfig,
+    results: list[CrawlResult],
+    names: dict[str, str],
+    folders: dict[str, Path],
+    save_code: bool = True,
+) -> None:
+    """Every find is completed on its own, so one slow or broken site never spoils the rest."""
+    limit = asyncio.Semaphore(8)
+
+    async def _one(r: CrawlResult) -> None:
+        async with limit:
+            try:
+                name = names[r.id]
+                if r.type == "github" and "huggingface.co" in r.url:
+                    await _model(client, r)
+                elif r.type == "github":
+                    await _project(client, cfg, r, folders["github"] / name, save_code)
+                elif r.type == "paper":
+                    await _paper(client, r, folders["paper"], name)
+                elif r.type == "video":
+                    await _video(client, r, folders["images"], name)
+                elif r.type == "article":
+                    await _article(client, r, folders["images"], name)
+            except Exception as exc:
+                log.warning("Could not complete %s: %s", urllib.parse.urlparse(r.url).hostname, type(exc).__name__)
+
+    tasks = [asyncio.create_task(_one(r)) for r in results]
+    if tasks:
+        _, late = await asyncio.wait(tasks, timeout=TOTAL_SECONDS)
+        for task in late:
+            task.cancel()
+        await asyncio.gather(*late, return_exceptions=True)

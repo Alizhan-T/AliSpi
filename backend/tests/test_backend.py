@@ -331,10 +331,10 @@ def test_folder_exporter_creates_organized_pack(tmp_path) -> None:
         )
     )
     out = tmp_path / (info["export_path"].split("/")[-1])
-    assert (out / "SUMMARY.md").exists()
-    assert (out / "results.json").exists()
-    assert (out / "github" / "clone_all.sh").exists()
-    assert list((out / "videos" / "links").glob("*.webloc"))
-    assert list((out / "videos" / "links").glob("*.md"))
+    page = (out / "Открой меня.html").read_text(encoding="utf-8")
+    assert "Swift Metal demo" in page and "Демо видео" in page and "00:10 — Введение" in page
+    assert (out / "Данные" / "results.json").exists() and (out / "Данные" / "Отчёт.md").exists()
+    assert "Паук краулер" in (out / "Проекты" / "AliSpi" / "Описание.md").read_text(encoding="utf-8")
+    assert not (out / "Видео").exists()  # nothing was downloaded, so there is no empty folder
 
 

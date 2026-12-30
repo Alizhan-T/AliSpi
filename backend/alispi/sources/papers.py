@@ -108,7 +108,17 @@ async def _search_openalex(
                     snippet=snippet,
                     meta=f"OpenAlex · {year} · Cited {cited}",
                     wave=wave,
-                    extra={"tags": ["Paper", str(year), f"Cited {cited}"]},
+                    extra={
+                        "tags": ["Paper", str(year), f"Cited {cited}"],
+                        "authors": [
+                            a["author"]["display_name"] for a in work.get("authorships") or [] if (a.get("author") or {}).get("display_name")
+                        ][:20],
+                        "venue": (primary_loc.get("source") or {}).get("display_name") or "",
+                        "year": year,
+                        "cited": cited,
+                        "doi": doi or "",
+                        "pdf": (work.get("best_oa_location") or {}).get("pdf_url") or primary_loc.get("pdf_url") or "",
+                    },
                 )
             )
             if len(out) >= limit:
@@ -154,7 +164,13 @@ async def _search_arxiv(
                     snippet=summary,
                     meta=f"arXiv · {published}".strip(" ·"),
                     wave=wave,
-                    extra={"tags": ["arXiv", published or "Preprint"]},
+                    extra={
+                        "tags": ["arXiv", published or "Preprint"],
+                        "authors": [(a.findtext("a:name", "", ns) or "").strip() for a in entry.findall("a:author", ns)][:20],
+                        "venue": "arXiv",
+                        "year": published,
+                        "pdf": url.replace("http://", "https://").replace("/abs/", "/pdf/") if "/abs/" in url else "",
+                    },
                 )
             )
     except Exception:

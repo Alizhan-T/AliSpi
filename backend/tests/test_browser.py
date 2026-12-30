@@ -117,7 +117,7 @@ def test_browser_crawl_is_small_and_saves_text(monkeypatch, tmp_path) -> None:
     assert {r.meta for r in resp.results if r.type == "article"} == {"One", "Two"}
     captured = [e["result"] for e in events if e["event"] == "node_captured"]
     assert captured and all("page_text" not in c["extra"] for c in captured)
-    notes = list((tmp_path / "out").glob("*/articles/*.md"))
+    notes = list((tmp_path / "out").glob("*/Статьи/*.md"))
     assert len(notes) == 4 and all("достаточно длинный абзац" in n.read_text() for n in notes)
 
 
@@ -128,7 +128,7 @@ def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
     assert exporter._classify_failure("ERROR: This video is DRM protected") == "protected"
     assert exporter._classify_failure("ERROR: Private video. Sign in if you have access") == "login"
 
-    async def fake_download(url, target_dir, max_bytes, on_fraction):
+    async def fake_download(url, target_dir, max_bytes, on_fraction, **_kwargs):
         await on_fraction(0.5)
         return "no_space" if url.endswith("big") else None
 

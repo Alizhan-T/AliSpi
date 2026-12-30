@@ -124,7 +124,7 @@ def test_stopping_a_download_ends_its_helpers_and_removes_unfinished_files(monke
         task = asyncio.create_task(exporter.export_crawl_to_folder(tmp_path / "out", "q", "ru", {}, "s", [video]))
         while not (pid_file.exists() and pid_file.read_text().strip()):
             await asyncio.sleep(0.05)
-        (tmp_path / "out" / "q" / "videos" / "a [x].mp4.part").write_text("")
+        (tmp_path / "out" / "q" / "Видео" / "a [x].mp4.part").write_text("")
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

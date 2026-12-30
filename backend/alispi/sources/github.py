@@ -10,6 +10,7 @@ import re
 import httpx
 
 from ..config import RuntimeConfig
+from ..enrich import repo_facts
 from ..models import RawCandidate
 from ..relevance import detect_lang, query_stems, score
 
@@ -125,8 +126,8 @@ async def _search_github_repos(
                         meta=f"★ {stars:,} · {prog_lang}",
                         wave=wave,
                         extra={
+                            **repo_facts(repo),
                             "full_name": full_name,
-                            "stars": stars,
                             "language": prog_lang,
                             "topics": topics,
                             "code": f"git clone {url}.git",
