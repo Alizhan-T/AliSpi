@@ -145,7 +145,7 @@ async def _model(client: httpx.AsyncClient, r: CrawlResult) -> None:
 
 
 async def _paper(client: httpx.AsyncClient, r: CrawlResult, folder: Path, name: str) -> None:
-    pdf = str(r.extra.get("pdf") or "")
+    pdf = str(r.extra.get("pdf") or (r.url if urllib.parse.urlparse(r.url).path.lower().endswith(".pdf") else ""))
     if not pdf.startswith("http"):
         # Journals and university libraries name the open PDF in the page itself, for search engines
         page, kind = await _download(client, r.url, MAX_HTML_BYTES)

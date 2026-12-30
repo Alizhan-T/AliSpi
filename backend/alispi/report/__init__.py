@@ -186,6 +186,9 @@ def _about(r: CrawlResult) -> str:
     if r.type == "video" and _ADVERT.search(text):
         return ""
     text = re.sub(r"\s+([.,;:!?])(?=\s|$)", r"\1", text)
+    if len(text) > 380:
+        ends = [m.end() for m in re.finditer(r"[.!?](?=\s[A-ZА-ЯЁ«])", text[:380])]
+        text = text[: ends[-1]] if ends and ends[-1] > 160 else text[:380]
     if text and not re.search(r"[.!?…»\")]$", text):
         text = re.sub(r"[\s,;:(«\"“–—-]+$", "", re.sub(r"\s*(?:https?:\S*|\S+)$", "", text) or text) + "…"
     return text
@@ -223,7 +226,7 @@ def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]
             ]
             fitting = [
                 (_value(i, s), s) for i, s in enumerate(sentences)
-                if 50 <= len(s) <= 320 and s.endswith((".", "!")) and not _NOISE.search(s) and not _NOT_ALONE.search(s)
+                if 50 <= len(s) <= 320 and s.endswith((".", "!", ".)")) and not s.endswith("..") and max(coverage(q, s) for q in queries) > 0 and not _NOISE.search(s) and not _NOT_ALONE.search(s)
                 and (_in_language(s, report.lang) or r.original_snippet == r.translated_snippet and s.isascii())
             ]
             if fitting:

@@ -403,6 +403,8 @@ async def export_crawl_to_folder(
         if r.type in ("video", "paper"):
             return
         text = str(r.extra.get("readme") or r.extra.get("page_text") or "")
+        if not text and r.type != "github":
+            return  # the page already shows everything there is
         facts = [f"- {r.url}", *([f"- {r.meta}"] if r.meta else [])]
         if r.type == "github" and "pushed_at" in r.extra:
             facts.append(f"- {report.state_text(target_lang, project_state(r.extra))}")
