@@ -22,44 +22,31 @@ struct LiveHuntSplitView: View {
     @State private var autoRotateTask: Task<Void, Never>? = nil
 
     private var ru: Bool { targetLang == .ru }
+    private var siteCount: Int { Set(client.discoveredTabs.map(\.source)).count }
 
     private var filteredResults: [CrawlResultItem] {
         guard let f = activeFilter else { return client.results }
         return client.results.filter { $0.type == f }
     }
 
+    /// In the order of discovery, so tabs keep their places while results arrive.
     private var browserTabs: [HuntBrowserTab] {
-        var seen = Set<String>()
-        var tabs: [HuntBrowserTab] = []
-        for item in client.results {
-            if seen.insert(item.url).inserted {
-                tabs.append(HuntBrowserTab(
-                    id: item.id,
-                    type: item.type,
-                    source: item.source,
-                    url: item.url,
-                    title: item.translatedTitle,
-                    lang: item.originalLang,
-                    captured: true,
-                    result: item
-                ))
-            }
+        let byId = Dictionary(client.results.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byURL = Dictionary(client.results.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        return client.discoveredTabs.prefix(24).map { node in
+            let result = byId[node.id] ?? byURL[node.url]
+            return HuntBrowserTab(
+                id: node.id,
+                type: node.type,
+                source: node.source,
+                url: node.url,
+                title: result?.translatedTitle ?? node.title,
+                originalText: result.map { "\($0.originalTitle) \($0.originalSnippet)" } ?? node.title,
+                lang: node.lang,
+                captured: result != nil,
+                result: result
+            )
         }
-        for node in client.discoveredTabs {
-            if seen.insert(node.url).inserted {
-                tabs.append(HuntBrowserTab(
-                    id: node.id,
-                    type: node.type,
-                    source: node.source,
-                    url: node.url,
-                    title: node.title,
-                    lang: node.lang,
-                    captured: false,
-                    result: nil
-                ))
-            }
-        }
-        return Array(tabs.prefix(8))
     }
 
     var body: some View {
@@ -120,14 +107,7 @@ struct LiveHuntSplitView: View {
                             onNeedHighlight: { progress, seal in
                                 webController.updateHighlight(progress: progress, seal: seal)
                             },
-                            onRequestScrollStep: { deltaY in
-                                webController.nudgeScroll(deltaY: deltaY)
-                            },
-                            onRequestNextTargetBox: {
-                                webController.measureAndSelectNextBlock { rect in
-                                    sim.setTargetBlock(rect)
-                                }
-                            },
+                            onRequestNextTargetBox: { aimAtNextBlock() },
                             onSeamPulse: { pulsing in
                                 if seamPulsing != pulsing { seamPulsing = pulsing }
                             }
@@ -144,12 +124,23 @@ struct LiveHuntSplitView: View {
             }
         }
         .onAppear {
+            queuedResultIds = Set(client.results.map(\.id))  // already collected: do not throw them again
+            webController.onPageReady = { if sim.needsAnimation { aimAtNextBlock() } }
+            if client.isCrawling {
+                sim.startHuntSession()
+                startAutoTabWatcher()
+            }
             if let first = browserTabs.first {
                 openTab(first, triggerSpiderEntry: client.isCrawling)
             }
         }
         .onDisappear {
             autoRotateTask?.cancel()
+            engine.huntsInWindow = false
+            webController.onPageReady = nil
+        }
+        .onChange(of: sim.needsAnimation, initial: true) { _, hunting in
+            engine.huntsInWindow = hunting
         }
         .onChange(of: client.isCrawling) { _, crawling in
             if crawling {
@@ -198,8 +189,8 @@ struct LiveHuntSplitView: View {
                         .foregroundStyle(.white.opacity(0.94))
                     Spacer()
                     Text(ru
-                         ? "\(client.results.count) вырезок · \(browserTabs.count) сайтов"
-                         : "\(client.results.count) clips · \(browserTabs.count) sites")
+                         ? "вырезок: \(client.results.count) · сайтов: \(siteCount)"
+                         : "clips: \(client.results.count) · sites: \(siteCount)")
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.48))
                 }
@@ -365,6 +356,7 @@ struct LiveHuntSplitView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
+            autoRotateTask?.cancel()  // the user is reading this page now
             openResultInRightBrowser(item)
         }
     }
@@ -442,12 +434,14 @@ struct LiveHuntSplitView: View {
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
                     Spacer()
                 } else {
+                    ScrollViewReader { strip in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 4) {
                             ForEach(browserTabs) { tab in
                                 let active = activeTabId == tab.id || (activeTabId == nil && tab.id == browserTabs.first?.id)
                                 Button {
-                                    openTab(tab, triggerSpiderEntry: true)
+                                    autoRotateTask?.cancel()  // the user is reading this page now
+                                    openTab(tab, triggerSpiderEntry: client.isCrawling)
                                 } label: {
                                     HStack(spacing: 6) {
                                         Text(shortBadge(for: tab.source))
@@ -474,8 +468,13 @@ struct LiveHuntSplitView: View {
                                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
                                 }
                                 .buttonStyle(.plain)
+                                .id(tab.id)
                             }
                         }
+                    }
+                    .onChange(of: activeTabId) { _, id in
+                        withAnimation(.easeOut(duration: 0.25)) { strip.scrollTo(id, anchor: .center) }
+                    }
                     }
                 }
             }
@@ -679,6 +678,7 @@ struct LiveHuntSplitView: View {
 
     private func openTab(_ tab: HuntBrowserTab, triggerSpiderEntry: Bool) {
         activeTabId = tab.id
+        webController.focusText = tab.originalText
         let highlights = tab.result?.highlights ?? []
         let snippet = tab.result?.translatedSnippet ?? ""
         webController.load(
@@ -694,8 +694,9 @@ struct LiveHuntSplitView: View {
     }
 
     private func openResultInRightBrowser(_ item: CrawlResultItem) {
-        activeTabId = item.id
+        activeTabId = browserTabs.first { $0.id == item.id || $0.url == item.url }?.id ?? item.id
         client.focusReading(on: item)
+        webController.focusText = "\(item.originalTitle) \(item.originalSnippet)"
         webController.load(
             urlString: item.url,
             fallbackTitle: item.translatedTitle,
@@ -722,6 +723,12 @@ struct LiveHuntSplitView: View {
         }
     }
 
+    private func aimAtNextBlock() {
+        webController.measureAndSelectNextBlock { rect in
+            sim.setTargetBlock(rect)
+        }
+    }
+
     private func startAutoTabWatcher() {
         autoRotateTask?.cancel()
         autoRotateTask = Task { @MainActor in
@@ -732,6 +739,7 @@ struct LiveHuntSplitView: View {
                 let tabs = browserTabs
                 guard !tabs.isEmpty else { continue }
                 idx = (idx + 1) % tabs.count
+                guard tabs[idx].id != activeTabId else { continue }
                 openTab(tabs[idx], triggerSpiderEntry: true)
             }
         }
@@ -755,6 +763,7 @@ private struct HuntBrowserTab: Identifiable, Equatable {
     let source: String
     let url: String
     let title: String
+    let originalText: String
     let lang: String
     let captured: Bool
     let result: CrawlResultItem?
@@ -780,9 +789,12 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     private var progressObs: NSKeyValueObservation?
     private var loadingObs: NSKeyValueObservation?
     private var blockIndex: Int = 0
+    var focusText: String = ""  // what was found on this page, in its own language
+    var onPageReady: (() -> Void)?
 
     override init() {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()  // like a private window: no cookies or history are kept
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let wv = WKWebView(frame: .zero, configuration: config)
@@ -832,8 +844,13 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     func goBack() { webView.goBack() }
     func goForward() { webView.goForward() }
     func reload() {
-        if isLoading { webView.stopLoading() }
-        else { webView.reload() }
+        if isLoading {
+            webView.stopLoading()
+        } else if webView.url?.scheme?.hasPrefix("http") == true {
+            webView.reload()
+        } else if let url = URL(string: currentURLString) {
+            webView.load(URLRequest(url: url))  // the offline copy is on screen: try the real page again
+        }
     }
     func reset() {
         webView.stopLoading()
@@ -854,6 +871,8 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
         }
         detectSurfaceLuminance()
         injectHighlightStyles()
+        blockIndex = 0
+        onPageReady?()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -950,22 +969,52 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     func measureAndSelectNextBlock(completion: @escaping (CGRect?) -> Void) {
         let idx = blockIndex
         blockIndex += 1
+        let words = Set(focusText.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 3 })
+        let wordList = (try? JSONEncoder().encode(Array(words.prefix(60)))).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         let js = """
         (() => {
-          const all = Array.from(document.querySelectorAll('.hl-target, article p, main p, .markdown-body p, pre, h2, p'))
+          const skip = 'nav, header, footer, aside, dialog, form, [role=banner], [role=dialog], [role=navigation], [id*=cookie i], [class*=cookie i], [id*=banner i], [class*=banner i], [id*=sitenotice i], [id*=popup i], [class*=popup i], [class*=modal i]';
+          const visible = Array.from(document.querySelectorAll('.hl-target, article p, main p, .markdown-body p, pre, h2, p, li'))
             .filter(el => {
               const r = el.getBoundingClientRect();
-              return r.width > 120 && r.height > 20 && r.height < 460 && (el.innerText || '').trim().length > 24;
+              return r.width > 120 && r.height > 20 && r.height < 460 && (el.innerText || '').trim().length > 24 && !el.closest(skip);
             });
-          if (!all.length) return null;
+          if (!visible.length) return null;
+          // Paragraphs that share the most words with the found text go first; without a match, read from the top
+          const words = \(wordList);
+          const scored = visible.map(el => {
+            const text = el.innerText.toLowerCase();
+            return { el, hits: words.filter(w => text.includes(w)).length };
+          });
+          const best = Math.max(...scored.map(s => s.hits));
+          const matched = scored.filter(s => best > 1 && s.hits >= Math.max(2, best / 2)).sort((a, b) => b.hits - a.hits).slice(0, 6).map(s => s.el);
+          const all = matched.length ? matched : visible;
           document.querySelectorAll('.alispi-mark-active').forEach(e => e.classList.remove('alispi-mark-active'));
           const el = all[\(idx) % all.length];
           window.__alispiActiveEl = el;
           el.classList.add('alispi-mark-active');
           const r0 = el.getBoundingClientRect();
-          if (r0.top < 40 || r0.bottom > window.innerHeight - 40) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
+          const away = r0.top < 40 || r0.bottom > window.innerHeight - 40;
+          if (away) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return away;
+        })()
+        """
+        let page = webView.url
+        webView.evaluateJavaScript(js) { [weak self] val, _ in
+            Task { @MainActor in
+                guard let away = val as? Bool else { return completion(nil) }
+                if away { try? await Task.sleep(nanoseconds: 450_000_000) }  // measure after the page has scrolled
+                guard let self, self.webView.url == page else { return }
+                self.measureActiveBlock(completion: completion)
+            }
+        }
+    }
+
+    private func measureActiveBlock(completion: @escaping (CGRect?) -> Void) {
+        let js = """
+        (() => {
+          const el = window.__alispiActiveEl;
+          if (!el) return null;
           const r = el.getBoundingClientRect();
           return [r.left, r.top, r.width, r.height];
         })()
@@ -1014,11 +1063,6 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    func nudgeScroll(deltaY: CGFloat) {
-        let dy = Int(deltaY)
-        guard dy != 0 else { return }
-        webView.evaluateJavaScript("window.scrollBy({ top: \(dy), behavior: 'smooth' });", completionHandler: nil)
-    }
 }
 
 private struct LiveWebViewRepresentable: NSViewRepresentable {
@@ -1306,7 +1350,6 @@ private final class PredatoryHuntSimulation: ObservableObject {
         duoMode: Bool,
         speedMultiplier: CGFloat,
         onNeedHighlight: @escaping (CGFloat, Bool) -> Void,
-        onRequestScrollStep: @escaping (CGFloat) -> Void,
         onRequestNextTargetBox: @escaping () -> Void,
         onSeamPulse: @escaping (Bool) -> Void
     ) {
@@ -1438,9 +1481,6 @@ private final class PredatoryHuntSimulation: ObservableObject {
                 phaseT = 0
                 DispatchQueue.main.async {
                     onRequestNextTargetBox()
-                    if self.blockCounter % 2 == 0 {
-                        onRequestScrollStep(140)
-                    }
                 }
             }
         }

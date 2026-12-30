@@ -72,7 +72,8 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 ## Features
 
 ### Native macOS Workspace & Spider Engine
-- **Native macOS Window (`Graph | List | Mini`):** Standard resizable macOS window with close, minimize, and full-screen controls, remembered window geometry, and Dock reopen. Closing the window keeps AliSpi in the Dock.
+- **Hunt view:** found pages open live inside the window, while the spider marks matching passages and throws the finds into the collected list. The built-in browser keeps no cookies or history.
+- **Native macOS Window (`Hunt | Graph | List | Mini`):** Standard resizable macOS window with close, minimize, and full-screen controls, remembered window geometry, and Dock reopen. Closing the window keeps AliSpi in the Dock.
 - **Silk Tension Launch Intro:** Native startup animation where a 3-segment foot-planted spider sprints across suspended silver silk strands before unveiling the workspace, at up to 120fps on ProMotion displays (click to skip).
 - **Shadow Recluse Desktop Overlay:** Click-through (`ignoresMouseEvents = true`) 8-legged IK spider(s) crawling across real desktop windows with speed control (`1× / 2× / 4×`), **1 Spider / Swarm ×3**, cursor-following while idle, and continuous active roaming until every result and video finishes.
 - **Knowledge Graph + Live Reader:**

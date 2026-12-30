@@ -152,6 +152,8 @@ final class SpiderEngine: ObservableObject {
     @Published var overlayEnabled: Bool = true
     @Published var swarmMode: Bool = false
     @Published var isActive: Bool = false
+    /// The hunt is being shown inside the window, so the desktop web would only cover it.
+    @Published var huntsInWindow: Bool = false
     @Published var speedMultiplier: CGFloat = 1.0
     @Published var followCursor: Bool = UserDefaults.standard.object(forKey: "followCursor") as? Bool ?? true {
         didSet {

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SpiderOverlayView: View {
@@ -10,6 +11,8 @@ struct SpiderOverlayView: View {
                 engine.step(now: now)
 
                 guard engine.overlayEnabled else { return }
+                // One spider at a time; it returns to the desktop when the window is hidden or another app is in front
+                if engine.huntsInWindow && NSApp.keyWindow != nil { return }
                 let portal = engine.portalPoint
 
                 // 1. Tensioned silk web tethers from portal to active/captured prey nodes
