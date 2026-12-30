@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html as html_lib
 import json
 import logging
 import re
@@ -84,7 +85,9 @@ def project_state(facts: dict[str, Any], now: datetime | None = None) -> str:
 def readme_hints(readme: str) -> dict[str, list[str]]:
     """Install commands and the names of keys the project asks for."""
     blocks = "\n".join(re.findall(r"```[^\n]*\n(.*?)```", readme, re.S)) or readme
-    install = [re.sub(r"^\s*\$\s*", "", m.group(0)).strip()[:160] for m in _INSTALL_RE.finditer(blocks)]
+    blocks = re.sub(r"[ \t]*\\[ \t]*\n\s*", " ", blocks)  # one command written on several lines
+    commands = [re.sub(r"^\s*\$\s*", "", m.group(0)).strip() for m in _INSTALL_RE.finditer(blocks)]
+    install = [re.sub(r"\s{2,}#", "  #", c) for c in commands if len(c) <= 300]
     return {
         "install": list(dict.fromkeys(install))[:3],
         "keys": list(dict.fromkeys(_KEY_RE.findall(readme)))[:6],
@@ -110,13 +113,17 @@ async def _project(client: httpx.AsyncClient, cfg: RuntimeConfig, r: CrawlResult
             r.extra.update(readme_hints(readme))
             r.extra["readme"] = readme
             break
-    if save_code and r.extra.get("size_kb", 0) * 1024 < MAX_CODE_BYTES * 3:
+    if save_code and r.extra.get("size_kb", 0) * 1024 > MAX_CODE_BYTES * 3:  # GitHub counts the history too, the archive is smaller
+        r.extra["code_too_big"] = True
+    elif save_code:
         body, _ = await _download(client, f"https://codeload.github.com/{name}/zip/HEAD", MAX_CODE_BYTES)
         if body.startswith(b"PK"):
             folder.mkdir(parents=True, exist_ok=True)
             target = folder / f"{name.split('/')[-1]}.zip"
             target.write_bytes(body)  # saved for reading, never unpacked or run
             r.extra["code_file"] = target
+        else:
+            r.extra["code_too_big"] = r.extra.get("size_kb", 0) * 1024 > MAX_CODE_BYTES
 
 
 async def _model(client: httpx.AsyncClient, r: CrawlResult) -> None:
@@ -140,7 +147,13 @@ async def _model(client: httpx.AsyncClient, r: CrawlResult) -> None:
 async def _paper(client: httpx.AsyncClient, r: CrawlResult, folder: Path, name: str) -> None:
     pdf = str(r.extra.get("pdf") or "")
     if not pdf.startswith("http"):
-        return
+        # Journals and university libraries name the open PDF in the page itself, for search engines
+        page, kind = await _download(client, r.url, MAX_HTML_BYTES)
+        tag = re.search(r"<meta[^>]+citation_pdf_url[^>]*>", page.decode("utf-8", errors="replace"), re.I) if "html" in kind else None
+        address = re.search(r"content=[\"']([^\"']+)", tag.group(0)) if tag else None
+        if not address:
+            return
+        pdf = urllib.parse.urljoin(r.url, html_lib.unescape(address.group(1)))
     body, _ = await _download(client, pdf, MAX_PDF_BYTES)
     if body[:1024].lstrip().startswith(b"%PDF"):  # some publishers answer with a web page instead
         folder.mkdir(parents=True, exist_ok=True)
@@ -182,7 +195,25 @@ async def _image(client: httpx.AsyncClient, url: str, folder: Path, name: str) -
     return target
 
 
+async def _wikipedia(client: httpx.AsyncClient, r: CrawlResult, host: str) -> None:
+    """Wikipedia gives its text through an interface of its own and asks programs to use it."""
+    title = urllib.parse.unquote(urllib.parse.urlparse(r.url).path.removeprefix("/wiki/"))
+    query = urllib.parse.urlencode({
+        "action": "query", "prop": "extracts", "explaintext": 1, "exsectionformat": "wiki", "redirects": 1, "format": "json", "titles": title,
+    })
+    body, _ = await _download(
+        client, f"https://{host}/w/api.php?{query}", MAX_HTML_BYTES, {"User-Agent": "AliSpi/0.4 (https://github.com/Alizhan-T/AliSpi)"}
+    )
+    pages = json.loads(body)["query"]["pages"] if body else {}
+    text = next((str(p.get("extract") or "") for p in pages.values()), "")
+    if text:
+        r.extra["page_text"] = re.sub(r"^(=+) *(.+?) *=+$", lambda m: f"{'#' * len(m[1])} {m[2]}", text, flags=re.M)
+
+
 async def _article(client: httpx.AsyncClient, r: CrawlResult, images: Path, name: str) -> None:
+    host = urllib.parse.urlparse(r.url).hostname or ""
+    if host.endswith(".wikipedia.org"):
+        return await _wikipedia(client, r, host)
     body, kind = await _download(client, r.url, MAX_HTML_BYTES)
     if body and "html" in kind:
         charset = re.search(r"charset=([\w-]+)", kind)

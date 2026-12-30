@@ -165,24 +165,70 @@ def _with_refs(report: Report) -> str:
     )
 
 
+_DATE_FIRST = re.compile(r"^(?:[A-Za-z]{3,9}\.? \d{1,2}, \d{4}|\d{1,2} [а-яёa-z]{3,9}\.? \d{4}(?: г\.)?|\d+ \w+ (?:назад|ago))\s*[·—–-]*\s*", re.I)
+# Sentences that make no sense without the one before, tell what the text is about instead of telling it, or only ask
+_NOT_ALONE = re.compile(
+    r"^(?:теперь|это[тй]?|эти|та(?:кой|кая|кие|кже)|он[аои]?|но|а|и|однако|поэтому|при этом|кроме|здесь|мы|наш|что такое|как |почему|рассм[ао]тр|обобщен|"
+    r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b",
+    re.I,
+)
+_EXPLAINS = re.compile(r" [—–-] (?:это )?|\bявля|\bназыва|\b(?:is|are) (?:a|an|the)\b", re.I)
+
+
+def _about(r: CrawlResult) -> str:
+    """The description as whole words: search engines cut it at a fixed length."""
+    text = _DATE_FIRST.sub("", re.sub(r"\s+", " ", r.translated_snippet)).strip()
+    if r.original_snippet.startswith("Academic publication ("):
+        return ""  # the paper has no abstract, and its year and citations are shown anyway
+    text = re.sub(r"\s+([.,;:!?])(?=\s|$)", r"\1", text)
+    if text and not re.search(r"[.!?…»\")]$", text):
+        text = re.sub(r"[\s,;:(«\"“–—-]+$", "", re.sub(r"\s*(?:https?:\S*|\S+)$", "", text) or text) + "…"
+    return text
+
+
+def _in_language(text: str, lang: TargetLang) -> bool:
+    letters = re.findall(r"[^\W\d_]", text)
+    cyrillic = sum("а" <= c.lower() <= "я" or c in "ёЁ" for c in letters)
+    if re.search(r"[ўқғҳәңөұүһіїєґ]", text, re.I):
+        return False
+    return bool(letters) and (cyrillic > len(letters) * 0.6 if lang == "ru" else cyrillic < len(letters) * 0.1)
+
+
 def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]:
     """One telling sentence from each of the best sources, never two from one site."""
     queries = [report.query, *report.expanded.values()]
     points: list[tuple[str, CrawlResult]] = []
     sites: set[str] = set()
+
+    def _value(place: int, sentence: str) -> float:
+        fit = max(coverage(q, sentence) for q in queries)
+        return fit + 0.35 * bool(_EXPLAINS.search(sentence)) + min(len(sentence), 180) / 900 - min(place, 12) * 0.03
+
     for kind in ("article", "paper", "github", "forum"):
         for r in (r for r in report.results if r.type == kind):
             host = _host(r.url)
             if (host in sites and kind != "github") or len(points) >= limit:
                 continue
-            sentences = re.split(r"(?<=[.!?])\s+", r.translated_snippet)
-            fitting = [s.strip(" ·-–—") for s in sentences if 50 <= len(s) <= 280 and s.rstrip().endswith((".", "!")) and not _NOISE.search(s)]
-            if not fitting:
-                continue
-            best = max(fitting, key=lambda s: max(coverage(q, s) for q in queries) + min(len(s), 180) / 900)
-            sites.add(host)
-            points.append((best, r))
+            page = str(r.extra.get("page_text") or "")[:5000]
+            text = page if kind == "article" and page and _in_language(page, report.lang) else _about(r)
+            sentences = [
+                re.sub(r"\*\*|__|`|\[\d+\]", "", s).strip(" ·–—-*")
+                for line in text.splitlines() if not line.startswith(("#", "|"))
+                for s in re.split(r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ«\"(])", line)
+            ]
+            fitting = [
+                (_value(i, s), s) for i, s in enumerate(sentences)
+                if 50 <= len(s) <= 280 and s.endswith((".", "!")) and not _NOISE.search(s) and not _NOT_ALONE.search(s)
+                and (_in_language(s, report.lang) or r.original_snippet == r.translated_snippet and s.isascii())
+            ]
+            if fitting:
+                sites.add(host)
+                points.append((max(fitting)[1], r))
     return points
+
+
+def _untranslated(report: Report) -> bool:
+    return any(len(r.translated_snippet) > 60 and not _in_language(r.translated_snippet, report.lang) for r in report.results)
 
 
 def _host(url: str) -> str:
@@ -201,11 +247,16 @@ def _links(report: Report, *pairs: tuple[Path | str | None, str]) -> str:
     return f'<p class="links">{"".join(made)}</p>' if made else ""
 
 
-def _item(r: CrawlResult, number: dict[str, int], title: str, byline: str, body: str) -> str:
+def _item(r: CrawlResult, number: dict[str, int], title: str, byline: str, body: str, look: str = "") -> str:
     return (
-        f'<article class="find" id="s{number[r.id]}"><h3>{title}</h3>'
+        f'<article class="find {look}" id="s{number[r.id]}"><h3>{title}</h3>'
         f'{f"""<p class="by">{byline}</p>""" if byline else ""}{body}</article>'
     )
+
+
+def _text(r: CrawlResult) -> str:
+    about = _about(r)
+    return f"<p>{escape(about)}</p>" if about else ""
 
 
 def _title(report: Report, r: CrawlResult) -> str:
@@ -276,16 +327,16 @@ def _projects(report: Report, items: list[CrawlResult], number: dict[str, int]) 
     if len(repos) > 1:
         rows = "".join(
             f'<tr><th scope="row"><a href="#s{number[r.id]}">{escape(r.original_title.split("/")[-1])}</a></th>'
+            f'<td class="{project_state(r.extra)}">{_STATES[project_state(r.extra)][0 if report.ru else 1]}, {_ago(report, r.extra["pushed_at"])}</td>'
             f'<td>{_count(report, r.extra["stars"])}</td><td>{escape(r.extra.get("language") or "")}</td>'
-            f'<td>{escape(r.extra.get("license") or t("нет", "none")).replace("NOASSERTION", t("своя", "own"))}</td>'
-            f'<td class="{project_state(r.extra)}">{_STATES[project_state(r.extra)][0 if report.ru else 1]}, {_ago(report, r.extra["pushed_at"])}</td></tr>'
+            f'<td>{escape(r.extra.get("license") or t("нет", "none")).replace("NOASSERTION", t("своя", "own"))}</td></tr>'
             for r in sorted(repos, key=lambda r: -r.extra["stars"])
         )
         table = (
-            f'<div class="wide"><table><thead><tr><th>{t("Проект", "Project")}</th><th>{t("Звёзды", "Stars")}</th><th>{t("Язык", "Language")}</th>'
-            f'<th>{t("Лицензия", "License")}</th><th>{t("Состояние", "State")}</th></tr></thead><tbody>{rows}</tbody></table></div>'
+            f'<div class="wide"><table><thead><tr><th>{t("Проект", "Project")}</th><th>{t("Состояние", "State")}</th><th>{t("Звёзды", "Stars")}</th><th>{t("Язык", "Language")}</th>'
+            f'<th>{t("Лицензия", "License")}</th></tr></thead><tbody>{rows}</tbody></table></div>'
         )
-    return table + "".join(_project(report, r, number) for r in items)
+    return table + "".join(_project(report, r, number) for r in sorted(items, key=lambda r: -int(r.extra.get("stars") or 0)))
 
 
 def _project(report: Report, r: CrawlResult, number: dict[str, int]) -> str:
@@ -301,13 +352,15 @@ def _project(report: Report, r: CrawlResult, number: dict[str, int]) -> str:
         facts.append((t("Последнее изменение", "Last change"), _ago(report, str(x["pushed_at"]))))
     if x.get("keys"):
         facts.append((t("Понадобятся ключи", "Keys it asks for"), ", ".join(f"<code>{escape(k)}</code>" for k in x["keys"])))
+    if x.get("code_too_big"):
+        facts.append((t("Код", "Code"), t(f"не сохранён, проект большой: около {x['size_kb'] / 1024:.0f} МБ", f"not saved, the project is large: about {x['size_kb'] / 1024:.0f} MB")))
     details = "".join(f"<div><dt>{name}</dt><dd>{value}</dd></div>" for name, value in facts)
     install = x.get("install") or ([x["code"]] if x.get("code") else [])
     commands = (
         f'<div class="install"><pre>{escape(chr(10).join(install))}</pre><button type="button" class="copy">{t("Скопировать", "Copy")}</button></div>' if install else ""
     )
     body = (
-        f"<p>{escape(r.translated_snippet)}</p>{f'<dl>{details}</dl>' if details else ''}{commands}"
+        f"{_text(r)}{f'<dl>{details}</dl>' if details else ''}{commands}"
         + _links(report, (r.url, t("Открыть на сайте", "Open the site")), (report.notes.get(r.id), t("Описание целиком", "Full description")), (x.get("code_file"), t("Код архивом", "Code archive")))
     )
     byline = f"{_count(report, x['stars'])} {t('звёзд на GitHub', 'stars on GitHub')}" if x.get("stars") else escape(_host(r.url))
@@ -334,7 +387,7 @@ def _papers(report: Report, items: list[CrawlResult], number: dict[str, int]) ->
             f'<div class="cite"><b>{name}</b><p>{escape(text)}</p><button type="button" class="copy">{t("Скопировать", "Copy")}</button></div>' for name, text in entries
         )
         body = (
-            f"<p>{escape(r.translated_snippet)}</p>"
+            _text(r)
             + _links(report, (r.extra.get("pdf_file"), t("Открыть PDF", "Open the PDF")), (r.url, t("Страница статьи", "Paper page")))
             + f'<details><summary>{t("Ссылка для списка литературы", "Reference list entry")}</summary>{cite}</details>'
         )
@@ -367,7 +420,7 @@ def _articles(report: Report, items: list[CrawlResult], number: dict[str, int]) 
         picture = _href(report, r.extra.get("image_file"))
         body = (
             (f'<img src="{picture}" alt="" loading="lazy">' if picture else "")
-            + f"<p>{escape(r.translated_snippet)}</p>"
+            + _text(r)
             + (f'<details><summary>{t("Читать полностью", "Read in full")}</summary><div class="text">{_paragraphs(text)}</div></details>' if minutes else "")
             + _links(report, (r.url, t("Открыть на сайте", "Open the site")), (report.notes.get(r.id), t("Файл с текстом", "Text file")))
         )
@@ -418,10 +471,10 @@ def _videos(report: Report, items: list[CrawlResult], number: dict[str, int]) ->
         )
         moments = "".join(f"<li>{escape(str(m))}</li>" for m in r.extra.get("timestamps") or [])
         body = (
-            frame + f"<p>{escape(r.translated_snippet)}</p>" + (f'<ul class="moments">{moments}</ul>' if moments else "")
+            frame + _text(r) + (f'<ul class="moments">{moments}</ul>' if moments else "")
             + _links(report, (r.url, t("Открыть на сайте", "Open the site")))
         )
-        out.append(_item(r, number, _title(report, r), byline, body))
+        out.append(_item(r, number, _title(report, r), byline, body, "beside" if cover and not saved else ""))
     return "".join(out)
 
 
@@ -429,7 +482,7 @@ def _forums(report: Report, items: list[CrawlResult], number: dict[str, int]) ->
     return "".join(
         _item(
             r, number, _title(report, r), escape(_host(r.url)),
-            f"<p>{escape(r.translated_snippet)}</p>" + _links(report, (r.url, report.t("Открыть обсуждение", "Open the discussion"))),
+            _text(r) + _links(report, (r.url, report.t("Открыть обсуждение", "Open the discussion"))),
         )
         for r in items
     )
@@ -445,5 +498,7 @@ def _footer(report: Report) -> str:
     return (
         "<footer>"
         + (f"<h2>{t('Что не скачалось', 'What was not downloaded')}</h2><ul>{missing}</ul>" if missing else "")
-        + f"<p>{t('Искали так', 'Searched for')}: {asked}. {t('Перевод автоматический, важное сверяй с источником.', 'Translated automatically: check anything important with the source.')}</p></footer>"
+        + f"<p>{t('Искали так', 'Searched for')}: {asked}. {t('Перевод автоматический, важное сверяй с источником.', 'Translated automatically: check anything important with the source.')}"
+        + (" " + t("Часть текстов осталась без перевода: сервис перевода не ответил.", "Some texts were left untranslated: the translation service did not answer.") if _untranslated(report) else "")
+        + "</p></footer>"
     )

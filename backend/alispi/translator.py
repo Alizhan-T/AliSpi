@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections import Counter
 from typing import Any
@@ -12,6 +13,8 @@ import httpx
 
 from .config import RuntimeConfig
 from .models import CrawlResult, TargetLang
+
+log = logging.getLogger("uvicorn.error")
 
 LANG_TO_GT = {
     "EN": "en",
@@ -71,31 +74,34 @@ class TranslatorSynthesizer:
             return self._cache[cache_key]
 
         snippet = cleaned[:1400]
+        reason = ""
+        for attempt in range(2):
+            if attempt:
+                await asyncio.sleep(1.5)
+            translated, reason = await self._google(snippet, gt_source, gt_target)
+            if translated:
+                self._cache[cache_key] = translated
+                return translated
+        log.warning("Not translated to %s: %s", gt_target, reason)
+        return cleaned
+
+    async def _google(self, text: str, source: str, target: str) -> tuple[str, str]:
+        """The translation, or the reason there is none."""
         async with self._gt_sem:
             try:
                 resp = await self.client.get(
                     "https://translate.googleapis.com/translate_a/single",
-                    params={
-                        "client": "gtx",
-                        "sl": gt_source,
-                        "tl": gt_target,
-                        "dt": "t",
-                        "q": snippet,
-                    },
+                    params={"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text},
                     timeout=6.0,
                 )
-                if resp.status_code == 200:
-                    payload = resp.json()
-                    if isinstance(payload, list) and payload and isinstance(payload[0], list):
-                        translated = "".join(
-                            part[0] for part in payload[0] if isinstance(part, list) and part and isinstance(part[0], str)
-                        ).strip()
-                        if translated:
-                            self._cache[cache_key] = translated
-                            return translated
-            except Exception:
-                pass
-        return cleaned
+                if resp.status_code != 200:
+                    return "", f"HTTP {resp.status_code}"
+                payload = resp.json()
+                parts = payload[0] if isinstance(payload, list) and payload and isinstance(payload[0], list) else []
+                translated = "".join(part[0] for part in parts if isinstance(part, list) and part and isinstance(part[0], str))
+                return translated.strip(), "empty answer"
+            except Exception as exc:
+                return "", type(exc).__name__
 
     async def expand_queries(self, query: str, languages: list[str]) -> dict[str, str]:
         langs = [lang.upper() for lang in languages if lang.upper() in LANG_TO_GT]

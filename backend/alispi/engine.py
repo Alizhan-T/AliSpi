@@ -38,6 +38,13 @@ async def _noop_emit(_event: dict[str, Any]) -> None:
     return None
 
 
+def same_page(url: str) -> str:
+    """One spelling for addresses that lead to the same page: %D0… and Cyrillic, www, a trailing slash, #section."""
+    parts = urllib.parse.urlsplit(url)
+    query = f"?{parts.query}" if parts.query else ""
+    return urllib.parse.unquote(f"{(parts.hostname or '').removeprefix('www.')}{parts.path.rstrip('/')}{query}")
+
+
 class ProgressReporter:
     """Turns crawl stages into one overall fraction that never goes backwards."""
 
@@ -300,7 +307,7 @@ class CrawlEngine:
             if not isinstance(batch, list):
                 continue
             for vurl, vtitle, referer in batch:
-                if vurl in seen_urls:
+                if same_page(vurl) in seen_urls:
                     continue
                 if not is_safe_candidate(
                     vurl, vtitle, vtitle, extra_blocked_domains=extra_blocked, safe_search=self.cfg.safe_search
@@ -313,7 +320,7 @@ class CrawlEngine:
                 cand = RawCandidate(id="", type="video", lang="EN", source="", url=vurl, title=vtitle)
                 if queries and not is_relevant(cand, queries, set(queries)):
                     continue
-                seen_urls.add(vurl)
+                seen_urls.add(same_page(vurl))
                 host = (urllib.parse.urlparse(referer or vurl).hostname or parent.source).removeprefix("www.")
                 picked.append(
                     RawCandidate(
@@ -353,13 +360,13 @@ class CrawlEngine:
         number: int = 0,
     ) -> list[RawCandidate]:
         """Relevant videos from sites that answer, best first and alternating between sites. Silent sites join `blocked`."""
-        seen = {r.url for r in known}
+        seen = {same_page(r.url) for r in known}
         videos, pages = await search_other_sites(self.cfg, expanded, number)
         extra_blocked = set(self.cfg.blocked_domains)
 
         def _fits(cand: RawCandidate) -> bool:
             return (
-                cand.url not in seen
+                same_page(cand.url) not in seen
                 and site_of(cand.url) not in blocked
                 and is_relevant(cand, expanded, set(expanded))
                 and is_safe_candidate(
@@ -674,14 +681,14 @@ class CrawlEngine:
                     c = batch[idx]
                     if c.type != "video" and others_left <= 0:
                         continue
-                    if c.url not in seen_urls and is_safe_candidate(
+                    if same_page(c.url) not in seen_urls and is_safe_candidate(
                         c.url,
                         c.title,
                         c.snippet,
                         extra_blocked_domains=extra_blocked,
                         safe_search=self.cfg.safe_search,
                     ):
-                        seen_urls.add(c.url)
+                        seen_urls.add(same_page(c.url))
                         candidates.append(c)
                         others_left -= c.type != "video"
                     progressed = True
