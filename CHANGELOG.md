@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.8
+
+- **Age question on sites:** once you have confirmed being 18 or older in Options, AliSpi answers a plain "Are you 18?" itself, in the Hunt view and in Browser Mode. Checks by document, face or card, dates of birth and sign-ins are left to you.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.7
 
 - **Keeps looking for videos much longer:** up to six rounds of search with different wording, more result pages and more sites, until the number you chose is saved or nothing has worked for 10 minutes.

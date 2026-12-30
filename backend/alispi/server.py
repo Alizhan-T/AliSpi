@@ -7,14 +7,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from . import __version__
 from .config import ConfigUpdateRequest, RuntimeConfig, config
 from .engine import CrawlEngine
 from .models import AskRequest, AskResponse, CrawlRequest, CrawlResponse
 from .safety import check_query_safety, effective_safe_search
-from .sources.browser import warm_up_video_sites
+from .sources.browser import AGE_GATE_JS, warm_up_video_sites
 from .settings_store import PLAIN_FIELDS, load_settings, save_settings
 
 
@@ -73,6 +73,12 @@ async def health() -> dict:
         "version": __version__,
         "llm_provider": config.active_llm_provider,
     }
+
+
+@app.get("/age-gate.js")
+async def age_gate() -> Response:
+    """The same script for the Hunt view and Browser Mode."""
+    return Response(AGE_GATE_JS, media_type="text/javascript")
 
 
 @app.get("/config")

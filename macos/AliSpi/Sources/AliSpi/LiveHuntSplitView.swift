@@ -125,6 +125,7 @@ struct LiveHuntSplitView: View {
         }
         .onAppear {
             queuedResultIds = Set(client.results.map(\.id))  // already collected: do not throw them again
+            webController.ageGateScript = { UserDefaults.standard.bool(forKey: "allowAdult") ? client.ageGateScript : "" }
             webController.onPageReady = { if sim.needsAnimation { aimAtNextBlock() } }
             if client.isCrawling {
                 sim.startHuntSession()
@@ -138,6 +139,7 @@ struct LiveHuntSplitView: View {
             autoRotateTask?.cancel()
             engine.huntsInWindow = false
             webController.onPageReady = nil
+            webController.ageGateScript = nil
         }
         .onChange(of: sim.needsAnimation, initial: true) { _, hunting in
             engine.huntsInWindow = hunting
@@ -791,6 +793,8 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     private var blockIndex: Int = 0
     var focusText: String = ""  // what was found on this page, in its own language
     var onPageReady: (() -> Void)?
+    var ageGateScript: (() -> String)?  // empty unless the user has confirmed being an adult
+    private var ageAnswers: [String: Int] = [:]
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -873,6 +877,25 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
         injectHighlightStyles()
         blockIndex = 0
         onPageReady?()
+        answerAgeQuestion()
+    }
+
+    /// Some pages show the question at once, others a moment later. Two answers per site at most, so a stubborn page cannot loop.
+    private func answerAgeQuestion() {
+        guard let script = ageGateScript?(), !script.isEmpty, let page = webView.url, let host = page.host,
+              ageAnswers[host, default: 0] < 2 else { return }
+        Task { @MainActor in
+            for delay in [0.2, 1.3, 2.0] {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard webView.url == page else { return }
+                if let answer = try? await webView.evaluateJavaScript(script), answer is String {
+                    ageAnswers[host, default: 0] += 1
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    if webView.url == page { onPageReady?() }  // the text is visible now: aim again
+                    return
+                }
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

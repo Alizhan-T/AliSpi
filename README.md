@@ -278,7 +278,7 @@ curl -X POST http://127.0.0.1:8765/api/crawl \
 
 - **Two-Layer Content Safety (`backend/alispi/safety.py`):**
   1. **Always-on hard blocks (non-bypassable):** Blocks CSAM and any adult query/result referencing minors, non-consensual intimate leaks / doxxing, weapons/explosives/illegal drug manufacturing, self-harm instructions, cybercrime tools, carding, and darknet (`.onion` / `.i2p`).
-  2. **Configurable SafeSearch (strict by default):** Adult content (18+) is off by default and can only be unlocked after explicit age confirmation in **Options** (or `SAFE_SEARCH=off`), applying solely to queries that explicitly request adult material.
+  2. **Configurable SafeSearch (strict by default):** Adult content (18+) is off by default and can only be unlocked after explicit age confirmation in **Options** (or `SAFE_SEARCH=off`), applying solely to queries that explicitly request adult material. After that confirmation AliSpi also answers a plain "Are you 18?" on sites; checks by document, face or card are never passed.
 - **Local-First Security:** There is no AliSpi cloud server. The backend runs locally on `127.0.0.1`, rejects cross-origin web requests, and stores user-supplied API keys in the **macOS Keychain**. Queries are sent only to the external search engines, websites, translation endpoints, and optional BYOK LLM provider you choose.
 - **Troubleshooting:** Backend logs are written to `~/Library/Logs/AliSpi/backend.log`.
 

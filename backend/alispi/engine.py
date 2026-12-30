@@ -412,6 +412,7 @@ class CrawlEngine:
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
 
         async with BrowserSession(self.cfg, _log, send) as browser:
+            browser.confirm_age = req.allow_adult
             candidates = await browser.discover(
                 req.query,
                 max_pages=max_pages,

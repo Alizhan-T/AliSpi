@@ -460,6 +460,10 @@ struct HUDView: View {
             .alert(targetLang == .ru ? "Тебе уже есть 18 лет?" : "Are you 18 or older?", isPresented: $askingAge) {
                 Button(targetLang == .ru ? "Да, мне есть 18" : "Yes, I am 18 or older") { allowAdult = true }
                 Button(targetLang == .ru ? "Нет" : "No", role: .cancel) {}
+            } message: {
+                Text(targetLang == .ru
+                    ? "AliSpi будет сам отвечать «да» на такой же вопрос на сайтах. Проверки по документам, лицу или карте он не проходит."
+                    : "AliSpi will also answer \"yes\" when a site asks the same question. It never passes checks by document, face or card.")
             }
         }
         .padding(16)

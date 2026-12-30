@@ -81,6 +81,7 @@ final class CrawlerClient: ObservableObject {
             if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
                 backendStatus = try JSONDecoder().decode(BackendConfigStatus.self, from: data)
                 isConnected = true
+                await loadAgeGateScript()
                 if !isCrawling {
                     statusMessage = providerLabel(lang: .ru)
                 }
@@ -89,6 +90,15 @@ final class CrawlerClient: ObservableObject {
             isConnected = false
             statusMessage = "Бэкенд не запущен (порт 8765)"
         }
+    }
+
+    /// Answers a plain "Are you 18?" page; the backend keeps the one copy used by Browser Mode too.
+    private(set) var ageGateScript: String = ""
+
+    func loadAgeGateScript() async {
+        guard ageGateScript.isEmpty, let url = URL(string: "\(baseURLString)/age-gate.js"),
+              let (data, resp) = try? await session.data(from: url), (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
+        ageGateScript = String(decoding: data, as: UTF8.self)
     }
 
     func updateBackendConfig(_ payload: [String: String]) async {

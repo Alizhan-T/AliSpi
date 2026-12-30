@@ -316,6 +316,8 @@ _READ_ROWS = """els => els.slice(0, 25).map(a => {
     return [a.href, (a.querySelector('h3') || a).innerText, length ? length[0] : ''];
 })"""
 
+AGE_GATE_JS = (Path(__file__).parents[1] / "age_gate.js").read_text(encoding="utf-8")
+
 _session_lock = asyncio.Lock()
 
 
@@ -328,6 +330,7 @@ class BrowserSession:
         self.emit = emit
         self.headless = headless
         self._query = ""
+        self.confirm_age = False  # the user is an adult and lets AliSpi say so on pages that ask
         self.skipped_engines: list[str] = []
         self.embedded_videos: list[RawCandidate] = []
         self._playwright: Any = None
@@ -537,6 +540,9 @@ class BrowserSession:
                 try:
                     await page.goto(cand.url, wait_until="domcontentloaded", timeout=20_000)
                     await page.wait_for_timeout(1200)
+                    if self.confirm_age and await page.evaluate(AGE_GATE_JS):
+                        await page.wait_for_timeout(1500)  # the page may reload or fade the question out
+                        await page.wait_for_load_state("domcontentloaded")
                     await page.mouse.wheel(0, 1600)  # trigger lazy-loaded content
                     await page.wait_for_timeout(600)
                     html = await page.content()
