@@ -98,7 +98,7 @@ struct LiveHuntSplitView: View {
                         .allowsHitTesting(false)
                 }
 
-                // 120fps Predatory Obsidian Spider & Single Fine Silver Silk Overlay
+                // The spider and its thread
                 TimelineView(.animation(paused: !sim.needsAnimation)) { timeline in
                     Canvas { context, size in
                         let now = timeline.date.timeIntervalSinceReferenceDate
@@ -780,9 +780,19 @@ struct LiveHuntSplitView: View {
     }
 
     private func aimAtNextBlock() {
+        webController.queryStems = Self.stems(of: Array(client.expandedQueries.values) + [client.currentQuery])
+        webController.onWords = { sim.setWords($0) }
         webController.measureAndSelectNextBlock { rect in
             sim.setTargetBlock(rect)
+            webController.measureWords()
         }
+    }
+
+    /// Beginnings of the query's words, so that other forms of a word count too.
+    private static func stems(of queries: [String]) -> [String] {
+        let common: Set<String> = ["что", "как", "это", "про", "для", "или", "где", "статьи", "видео", "найди", "what", "how", "the", "and", "for", "with", "about", "from", "video", "articles", "github"]
+        let words = queries.flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }.filter { $0.count > 2 && !common.contains($0) }
+        return Array(Set(words.map { $0.count > 6 ? String($0.dropLast(3)) : $0.count > 4 ? String($0.dropLast(1)) : $0 }))
     }
 
     private func startAutoTabWatcher() {
@@ -852,6 +862,9 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     private var blockIndex: Int = 0
     var focusText: String = ""  // what was found on this page, in its own language
     var onPageReady: (() -> Void)?
+    var queryStems: [String] = []
+    var onWords: (([Foothold]) -> Void)?  // words around the passage being read, for the spider to stand on
+    private var wordsScroll: Double = 0
     var ageGateScript: (() -> String)?  // empty unless the user has confirmed being an adult
     private var ageAnswers: [String: Int] = [:]
 
@@ -1127,6 +1140,51 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
         }
     }
 
+    /// Places of the words near the passage being read. An empty answer means the spider walks as on empty ground.
+    func measureWords() {
+        let stems = (try? JSONEncoder().encode(queryStems)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let js = """
+        (() => {
+          const el = window.__alispiActiveEl;
+          const stems = \(stems);
+          const out = [window.scrollY];
+          if (!el) return out;
+          const zone = el.getBoundingClientRect();
+          const top = Math.max(0, zone.top - 150), bottom = Math.min(window.innerHeight, zone.bottom + 150);
+          const range = document.createRange();
+          for (const block of document.querySelectorAll('p, li, h1, h2, h3, h4, pre, td, dd, blockquote, figcaption')) {
+            const b = block.getBoundingClientRect();
+            if (b.bottom < top || b.top > bottom || b.width < 40 || b.height < 8) continue;
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (node.parentElement.closest('p, li, h1, h2, h3, h4, pre, td, dd, blockquote, figcaption') !== block) continue;
+              for (const m of node.data.matchAll(/[\\p{L}\\p{N}]{3,}/gu)) {
+                range.setStart(node, m.index);
+                range.setEnd(node, m.index + m[0].length);
+                const r = range.getClientRects()[0];
+                if (!r || r.top < top || r.bottom > bottom || r.width < 8 || r.height > 60) continue;
+                const word = m[0].toLowerCase();
+                out.push(r.left, r.top, r.width, r.height, stems.some(s => word.startsWith(s)) ? 1 : 0);
+                if (out.length > 3500) return out;
+              }
+            }
+          }
+          return out;
+        })()
+        """
+        let page = webView.url
+        webView.evaluateJavaScript(js) { [weak self] value, _ in
+            Task { @MainActor in
+                guard let self, self.webView.url == page else { return }
+                let v = (value as? [NSNumber])?.map(\.doubleValue) ?? []
+                self.wordsScroll = v.first ?? 0
+                self.onWords?(stride(from: 1, to: max(1, v.count - 4), by: 5).map { i in
+                    Foothold(rect: CGRect(x: v[i], y: v[i + 1], width: v[i + 2], height: v[i + 3]), wanted: v[i + 4] == 1)
+                })
+            }
+        }
+    }
+
     func updateHighlight(progress: CGFloat, seal: Bool) {
         let pct = Int(max(0, min(100, progress * 100)))
         let isLight = pageIsLight ? "true" : "false"
@@ -1160,12 +1218,18 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
               if (!el) return;
               const col = \(isLight) ? 'rgba(255, 224, 72, 0.44)' : 'rgba(255, 214, 74, 0.22)';
               el.style.backgroundImage = `linear-gradient(to bottom, ${col} 0%, ${col} \(pct)%, transparent \(pct)%)`;
+              return window.scrollY;
             })()
             """
         }
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        webView.evaluateJavaScript(js) { [weak self] value, _ in
+            guard let y = (value as? NSNumber)?.doubleValue else { return }
+            Task { @MainActor in
+                guard let self, abs(y - self.wordsScroll) > 1 else { return }
+                self.measureWords()  // the page was scrolled: the words are elsewhere now
+            }
+        }
     }
-
 }
 
 private struct LiveWebViewRepresentable: NSViewRepresentable {
@@ -1178,7 +1242,7 @@ private struct LiveWebViewRepresentable: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {}
 }
 
-// MARK: - Photorealistic Slender Predatory Spider + Silk Throw Simulation
+// MARK: - The spider that reads the page and throws the finds
 
 struct FlyingHuntCard {
     let sourceLabel: String
@@ -1230,6 +1294,14 @@ private final class PredatoryHuntSimulation: ObservableObject {
     private var attachT: CGFloat = 0
     private var flightT: CGFloat = 0
     private var lastHighlightPct: Int = -1
+    private var newWords: [Foothold]? = nil
+    /// Words from the query found in this passage; a red thread leads to each
+    private var threads: [Int] = []
+
+    /// Words in the coordinates of the page
+    func setWords(_ words: [Foothold]) {
+        newWords = words
+    }
 
     func startHuntSession() {
         pendingCards.removeAll()
@@ -1248,6 +1320,7 @@ private final class PredatoryHuntSimulation: ObservableObject {
         activeVisible = true
         targetRectInViewport = nil
         waypoints.removeAll()
+        newWords = []
         phase = .approach
         phaseT = 0
         needsAnimation = true
@@ -1310,6 +1383,17 @@ private final class PredatoryHuntSimulation: ObservableObject {
         sec += Double(dt)
 
         guard vp.width > 40, vp.height > 40 else { return }
+
+        if let words = newWords {
+            newWords = nil
+            threads.removeAll()
+            scout.setFootholds(words.map { Foothold(rect: $0.rect.offsetBy(dx: vp.minX, dy: vp.minY), wanted: $0.wanted) })
+        }
+        for leg in scout.legs where !leg.stepping {
+            guard let k = leg.hold, scout.footholds.indices.contains(k), scout.footholds[k].wanted, !threads.contains(k) else { continue }
+            threads.append(k)
+            if threads.count > 5 { threads.removeFirst() }
+        }
 
         if !initedCarrier {
             initedCarrier = true
@@ -1382,7 +1466,8 @@ private final class PredatoryHuntSimulation: ObservableObject {
         case .roamBlock:
             scout.probe = 0.65
             let target = waypoints[min(wpIdx, waypoints.count - 1)]
-            let d = scout.moveTo(target.x, target.y, maxSpeed: 560, dt: dt, sec: sec)
+            // Reading takes time: slower over text than over empty ground
+            let d = scout.moveTo(target.x, target.y, maxSpeed: scout.footholds.isEmpty ? 560 : 330, dt: dt, sec: sec)
             let prog = min(1, max(0.15, (CGFloat(wpIdx) + (1 - min(1, d / 260))) / CGFloat(max(1, waypoints.count))))
             let pct = Int(prog * 100)
             if pct - lastHighlightPct >= 14 {
@@ -1440,7 +1525,7 @@ private final class PredatoryHuntSimulation: ObservableObject {
             carrier.moveTo(cx, cy, maxSpeed: 380, dt: dt, sec: sec)
         }
 
-        // Step flying SwiftUI card on a single crisp silver silk throw!
+        // Step flying SwiftUI card on one thread
         if let payload = flightPayload {
             if attachT < 1 {
                 attachT += dt * 3.6
@@ -1502,27 +1587,36 @@ private final class PredatoryHuntSimulation: ObservableObject {
         if activeVisible {
             context.drawLayer { layer in
                 layer.clip(to: Path(vp))
-                SpiderRenderer.draw(context: &layer, spider: scout, sec: sec, onLightSurface: pageIsLight, style: style)
+                for k in threads where scout.footholds.indices.contains(k) {
+                    let word = scout.footholds[k].rect
+                    var thread = Path()
+                    thread.move(to: PredSpiderRig.l2w(scout.pos, scout.heading, -27 * scout.scale, 0))
+                    thread.addLine(to: CGPoint(x: word.midX, y: word.midY))
+                    layer.stroke(thread, with: .color(style.accent.opacity(0.55)), lineWidth: 0.9)
+                    layer.stroke(Path(roundedRect: word.insetBy(dx: -3, dy: -1.5), cornerRadius: 3), with: .color(style.accent.opacity(0.55)), lineWidth: 1)
+                }
+                scout.drawWords(context: &layer, style: style, onLight: pageIsLight)
+                scout.draw(context: &layer, sec: sec, surface: pageIsLight ? .light : .dark, style: style)
             }
         }
 
-        // 2. Single clean silver silk line ONLY during active card throw (releases mid-flight!)
+        // 2. The thread that carries a card; it lets go in mid-flight
         if let card = flyingCard, flightPayload != nil {
             if attachT < 1 {
                 let k = easeOutExpo(min(1, attachT))
                 let origin = duoMode ? carrier.pos : scout.pos
                 let target = CGPoint(x: origin.x + (card.pos.x - 105 - origin.x) * k, y: origin.y + (card.pos.y - origin.y) * k)
-                drawSilverSilk(context: &context, from: origin, to: target, sag: 4, alpha: 0.88, thickness: 1.15)
+                drawThread(context: &context, color: style.accent, from: origin, to: target, sag: 4, alpha: 0.88, thickness: 1.15)
             } else {
                 let k = easeInOutCubic(min(1, flightT))
                 let arc = sin(k * .pi)
                 if duoMode {
                     let alpha = max(0.25, min(0.95, 1 - Double(k) * 0.5))
-                    drawSilverSilk(context: &context, from: carrier.pos, to: CGPoint(x: card.pos.x - 125, y: card.pos.y), sag: 6 * arc, alpha: alpha, thickness: 1.15)
+                    drawThread(context: &context, color: style.accent, from: carrier.pos, to: CGPoint(x: card.pos.x - 125, y: card.pos.y), sag: 6 * arc, alpha: alpha, thickness: 1.15)
                 } else {
                     let whipAlpha = max(0, min(0.92, 1 - Double(k) * 2.4))
                     if whipAlpha > 0.03 {
-                        drawSilverSilk(context: &context, from: scout.pos, to: CGPoint(x: card.pos.x + 120, y: card.pos.y), sag: 14 * arc, alpha: whipAlpha, thickness: 1.1)
+                        drawThread(context: &context, color: style.accent, from: scout.pos, to: CGPoint(x: card.pos.x + 120, y: card.pos.y), sag: 14 * arc, alpha: whipAlpha, thickness: 1.1)
                     }
                 }
             }
@@ -1530,28 +1624,16 @@ private final class PredatoryHuntSimulation: ObservableObject {
 
         // 3. Duo Carrier spider on the dark Left Vault seam
         if duoMode && activeVisible {
-            SpiderRenderer.draw(context: &context, spider: carrier, sec: sec, onLightSurface: false, style: style)
+            carrier.draw(context: &context, sec: sec, surface: .dark, style: style)
         }
     }
 
-    private func drawSilverSilk(context: inout GraphicsContext, from a: CGPoint, to b: CGPoint, sag: CGFloat, alpha: Double, thickness: CGFloat) {
+    private func drawThread(context: inout GraphicsContext, color: Color, from a: CGPoint, to b: CGPoint, sag: CGFloat, alpha: Double, thickness: CGFloat) {
         guard alpha > 0.02 else { return }
-        let mid = CGPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 + sag)
-
-        var sh = Path()
-        sh.move(to: CGPoint(x: a.x, y: a.y + 0.9))
-        sh.addQuadCurve(to: CGPoint(x: b.x, y: b.y + 0.9), control: CGPoint(x: mid.x, y: mid.y + 1.1))
-        context.stroke(sh, with: .color(Color(red: 0.09, green: 0.125, blue: 0.19).opacity(0.22 * alpha)), style: StrokeStyle(lineWidth: thickness + 0.6, lineCap: .round))
-
-        var strand = Path()
-        strand.move(to: a)
-        strand.addQuadCurve(to: b, control: mid)
-        let grad = Gradient(colors: [
-            Color(red: 0.86, green: 0.89, blue: 0.95).opacity(0.55 * alpha),
-            Color.white.opacity(0.95 * alpha),
-            Color(red: 0.86, green: 0.89, blue: 0.95).opacity(0.60 * alpha),
-        ])
-        context.stroke(strand, with: .linearGradient(grad, startPoint: a, endPoint: b), style: StrokeStyle(lineWidth: thickness, lineCap: .round))
+        var thread = Path()
+        thread.move(to: a)
+        thread.addQuadCurve(to: b, control: CGPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 + sag))
+        context.stroke(thread, with: .color(color.opacity(alpha)), style: StrokeStyle(lineWidth: thickness, lineCap: .round))
     }
 
     private func buildScatteredWaypoints(in box: CGRect, seed: Int) -> [CGPoint] {

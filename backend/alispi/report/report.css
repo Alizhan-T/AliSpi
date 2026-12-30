@@ -23,7 +23,7 @@ a:hover { text-decoration-color: currentColor; }
 
 /* The silk the finds hang on. The spider comes down it as the page is read. */
 .thread { position: absolute; inset: 0 auto 0 max(56px, 50% - 428px); width: 1px; background: linear-gradient(var(--silk), var(--silk)) no-repeat; }
-.thread .spider { position: sticky; top: 96px; width: 46px; margin: 96px 0 0 -23px; color: var(--ink); }
+.thread .spider { position: sticky; top: 96px; width: 66px; margin: 96px 0 0 -33px; color: var(--ink); }
 .thread .mark { fill: var(--garnet); }
 body { position: relative; }
 
@@ -105,7 +105,7 @@ footer ul { margin: 0 0 22px; padding-left: 20px; }
   body { font-size: 17px; }
   header, main, footer { width: auto; margin: 0 18px 0 48px; }
   header { padding-top: 44px; }
-  .thread { left: 22px; } .thread .spider { top: 40px; margin-top: 40px; width: 34px; margin-left: -17px; } .spider svg { width: 34px; height: 30px; }
+  .thread { left: 22px; } .thread .spider { top: 40px; margin-top: 40px; width: 42px; margin-left: -21px; } .spider svg { width: 42px; height: 42px; }
   .find::before { left: -26px; width: 18px; } .find::after { left: -31px; }
   .points li, .summary { font-size: 19px; }
   dl div { grid-template-columns: 1fr; padding: 5px 0; }

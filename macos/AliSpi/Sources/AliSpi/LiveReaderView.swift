@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Apple-styled Live Reader pane with a mini obsidian-crimson predator spider highlighting extracted text.
+/// Live Reader pane with a small spider going over the extracted text.
 struct LiveReaderView: View {
     @ObservedObject var client: CrawlerClient
     var targetLang: TargetLang
@@ -149,12 +149,12 @@ struct LiveReaderView: View {
                     .padding(.bottom, 12)
                 }
 
-                // Mini predator spider stalking across the document lines during active crawl
+                // A small spider goes over the lines while the search runs
                 if client.isCrawling {
                     TimelineView(.animation) { timeline in
                         let t = timeline.date.timeIntervalSinceReferenceDate
                         Canvas { ctx, size in
-                            drawMiniPredator(ctx: &ctx, size: size, t: t)
+                            drawSpider(ctx: &ctx, size: size, t: t)
                         }
                     }
                     .allowsHitTesting(false)
@@ -169,45 +169,25 @@ struct LiveReaderView: View {
         )
     }
 
-    private func drawMiniPredator(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
-        let cx = size.width * (0.58 + 0.20 * CGFloat(sin(t * 1.5)))
-        let cy = min(size.height - 46, max(46, 68 + CGFloat((t * 42).truncatingRemainder(dividingBy: Double(max(80, size.height - 120))))))
-        let pos = CGPoint(x: cx, y: cy)
-        let crimson = Color(red: 1.0, green: 0.17, blue: 0.33)
-        let laser = Color(red: 1.0, green: 0.78, blue: 0.16)
+    private func drawSpider(ctx: inout GraphicsContext, size: CGSize, t: TimeInterval) {
+        let style = SpiderStyle.saved
+        let sc: CGFloat = 0.62
+        let pos = CGPoint(
+            x: size.width * (0.58 + 0.20 * CGFloat(sin(t * 1.5))),
+            y: min(size.height - 46, max(46, 68 + CGFloat((t * 42).truncatingRemainder(dividingBy: Double(max(80, size.height - 120))))))
+        )
+        let word = CGRect(x: max(18, pos.x - 124), y: pos.y + CGFloat(sin(t * 5.6)) * 12 - 6, width: 72, height: 12)
+        var thread = Path()
+        thread.move(to: pos)
+        thread.addLine(to: CGPoint(x: word.midX, y: word.midY))
+        ctx.stroke(thread, with: .color(style.accent.opacity(0.7)), lineWidth: 0.9)
+        ctx.stroke(Path(roundedRect: word, cornerRadius: 3), with: .color(style.accent.opacity(0.8)), lineWidth: 1)
 
-        // Highlight scanner beam
-        let reach = CGPoint(x: max(18, cx - 120), y: cy + CGFloat(sin(t * 5.6)) * 12)
-        var beam = Path()
-        beam.move(to: pos)
-        beam.addLine(to: reach)
-        ctx.stroke(beam, with: .color(laser.opacity(0.85)), lineWidth: 1.6)
-        ctx.fill(Path(roundedRect: CGRect(x: reach.x - 4, y: reach.y - 6, width: 72, height: 12), cornerRadius: 3), with: .color(laser.opacity(0.22)))
-
-        // 8 ultra-skinny matte-black Shadow Recluse legs
-        for side in [-1.0, 1.0] as [CGFloat] {
-            for idx in 0..<4 {
-                let baseAng = (side < 0 ? CGFloat.pi : 0) + (CGFloat(idx) - 1.5) * 0.44 * side
-                let stepOsc = CGFloat(sin(t * 10.5 + Double(idx) * 1.5 + (side < 0 ? 0 : 2.1))) * 6.0
-                let knee = CGPoint(x: pos.x + cos(baseAng) * 22, y: pos.y + sin(baseAng) * 17 - 5 + stepOsc * 0.4)
-                let foot = CGPoint(x: pos.x + cos(baseAng) * 43, y: pos.y + sin(baseAng) * 34 + stepOsc)
-
-                var femur = Path()
-                femur.move(to: pos); femur.addLine(to: knee)
-                ctx.stroke(femur, with: .color(Color(red: 0.04, green: 0.045, blue: 0.06)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                ctx.stroke(femur, with: .color(.white.opacity(0.18)), style: StrokeStyle(lineWidth: 0.7, lineCap: .round))
-
-                var tibia = Path()
-                tibia.move(to: knee); tibia.addLine(to: foot)
-                ctx.stroke(tibia, with: .color(Color(red: 0.05, green: 0.055, blue: 0.075)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
-            }
+        let feet = SpiderFigure.bones.map { bone in
+            let phase = t * 10.5 + Double(bone.group) * .pi
+            let rest = PredSpiderRig.l2w(pos, .pi / 2, (bone.restFwd + CGFloat(sin(phase)) * 9) * sc, bone.restSide * sc)
+            return SpiderFigure.Foot(bone: bone, pos: rest, lift: CGFloat(max(0, cos(phase))))
         }
-
-        // Slim Shadow Recluse body + 2 sharp crimson hunter eyes
-        ctx.fill(Path(ellipseIn: CGRect(x: pos.x - 10, y: pos.y - 3.6, width: 12, height: 7.2)), with: .color(Color(red: 0.035, green: 0.038, blue: 0.05)))
-        ctx.fill(Path(ellipseIn: CGRect(x: pos.x - 1, y: pos.y - 3.4, width: 9, height: 6.8)), with: .color(Color(red: 0.04, green: 0.044, blue: 0.06)))
-        ctx.stroke(Path(ellipseIn: CGRect(x: pos.x - 1, y: pos.y - 3.4, width: 9, height: 6.8)), with: .color(.white.opacity(0.16)), lineWidth: 0.6)
-        ctx.fill(Path(ellipseIn: CGRect(x: pos.x + 4.8, y: pos.y - 2.3, width: 2.1, height: 2.1)), with: .color(crimson))
-        ctx.fill(Path(ellipseIn: CGRect(x: pos.x + 4.8, y: pos.y + 0.3, width: 2.1, height: 2.1)), with: .color(crimson))
+        SpiderFigure.draw(context: &ctx, pos: pos, heading: .pi / 2, scale: sc, feet: feet, sec: t, look: .init(style: style, surface: .dark))
     }
 }

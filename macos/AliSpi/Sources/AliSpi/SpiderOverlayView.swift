@@ -74,9 +74,9 @@ struct SpiderOverlayView: View {
                     context.fill(Path(ellipseIn: CGRect(x: pt.pos.x - r, y: pt.pos.y - r, width: r * 2, height: r * 2)), with: .color(pt.color.opacity(a)))
                 }
 
-                // 7. Biomechanical Carbon-Obsidian Predator Spider(s)
+                // 7. The spiders
                 for spider in engine.spiders where spider.mode != .hidden {
-                    drawPredatorSpider(context: &context, spider: spider, portal: portal, now: now)
+                    drawSpider(context: &context, spider: spider, portal: portal, now: now)
                 }
             }
         }
@@ -137,136 +137,22 @@ struct SpiderOverlayView: View {
         context.draw(label, at: CGPoint(x: center.x, y: center.y + r + 13), anchor: .center)
     }
 
-    /// #5 Shadow Recluse — ultra-skinny matte-black organic predator with realistic drop shadows and 2 sharp crimson eyes.
-    private func drawPredatorSpider(context: inout GraphicsContext, spider: SpiderEntity, portal: CGPoint, now: TimeInterval) {
+    private func drawSpider(context: inout GraphicsContext, spider: SpiderEntity, portal: CGPoint, now: TimeInterval) {
         let s = spider.scale
-        let crimson = engine.style.accent
-        let rim = engine.style.tinted((1, 1, 1), by: 0.6)
 
-        // Hairline organic silk dragline back to portal (not while strolling after the cursor)
+        // A thread back to the portal, but not while strolling after the cursor
         if spider.mode != .patrol || !engine.followCursor {
-            let tail = spider.localToWorld(fwd: -20 * s, side: 0)
-            var dragline = Path()
-            dragline.move(to: portal)
-            dragline.addQuadCurve(to: tail, control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 16))
-            context.stroke(dragline, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 5]))
+            let tail = spider.localToWorld(fwd: -27 * s, side: 0)
+            var thread = Path()
+            thread.move(to: portal)
+            thread.addQuadCurve(to: tail, control: CGPoint(x: (portal.x + tail.x) * 0.5, y: (portal.y + tail.y) * 0.5 + 16))
+            context.stroke(thread, with: .color(.white.opacity(0.16)), style: StrokeStyle(lineWidth: 0.75, dash: [3, 5]))
         }
 
-        // 8 Razor-thin tapered matte-black Shadow Recluse legs
-        for leg in spider.legs {
-            let hip = spider.localToWorld(fwd: leg.cfg.hipFwd * s, side: leg.cfg.hipSide * s)
-            let foot = leg.pos
-            let l1 = leg.cfg.l1 * s
-            let l2 = leg.cfg.l2 * s
-
-            let dx = foot.x - hip.x
-            let dy = foot.y - hip.y
-            let d = min(max(hypot(dx, dy), 5), l1 + l2 - 0.5)
-            let baseAng = atan2(dy, dx)
-            let cosA = min(1, max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
-            let alpha = acos(cosA)
-
-            let bendDir: CGFloat = leg.cfg.idx < 2 ? -leg.cfg.side : leg.cfg.side
-            let kneeAng = baseAng + bendDir * alpha * 0.56
-            let knee = CGPoint(
-                x: hip.x + cos(kneeAng) * (l1 * 0.94),
-                y: hip.y + sin(kneeAng) * (l1 * 0.94) - 7.5 * s - leg.lift * 0.75
-            )
-            let liftedFoot = CGPoint(x: foot.x, y: foot.y - leg.lift)
-
-            // Crisp realistic grounded drop shadow over wallpaper & macOS windows
-            var shadow = Path()
-            shadow.move(to: CGPoint(x: hip.x, y: hip.y + 6.5 * s))
-            shadow.addLine(to: CGPoint(x: knee.x, y: knee.y + 10.5 * s))
-            shadow.addLine(to: CGPoint(x: foot.x, y: foot.y + 2.0 * s))
-            context.stroke(shadow, with: .color(.black.opacity(0.36)), style: StrokeStyle(lineWidth: 2.3 * s, lineCap: .round, lineJoin: .round))
-
-            // Slender tapered obsidian femur
-            let femurPoly = taperedSegment(from: hip, to: knee, startHalfWidth: 1.42 * s, endHalfWidth: 0.82 * s)
-            context.fill(femurPoly, with: .color(engine.style.tinted((0.035, 0.038, 0.05), by: 0.5)))
-            context.stroke(femurPoly, with: .color(rim.opacity(0.40)), lineWidth: 0.58 * s)
-
-            // Needle-thin tapered black tibia/tarsus claw
-            let tibiaPoly = taperedSegment(from: knee, to: liftedFoot, startHalfWidth: 0.80 * s, endHalfWidth: 0.14 * s)
-            context.fill(tibiaPoly, with: .color(engine.style.tinted((0.045, 0.048, 0.062), by: 0.45)))
-            context.stroke(tibiaPoly, with: .color(rim.opacity(0.32)), lineWidth: 0.46 * s)
-        }
-
-        // Ultra-skinny Shadow Recluse body in local rotated space
-        context.drawLayer { layerCtx in
-            layerCtx.translateBy(x: spider.pos.x, y: spider.pos.y)
-            layerCtx.rotate(by: .radians(spider.angle))
-
-            let breath = sin(spider.bobPhase) * 0.35 * s
-            let flare = spider.fangFlare
-
-            // Realistic grounded body shadow
-            layerCtx.fill(
-                Path(ellipseIn: CGRect(x: -20 * s, y: -3.2 * s, width: 29 * s, height: 11.5 * s)),
-                with: .color(.black.opacity(0.38))
-            )
-
-            // Matte-black opening chelicerae / fangs
-            for side in [-1.0, 1.0] as [CGFloat] {
-                var fang = Path()
-                let spread = (1.8 + flare * 6.0) * s
-                fang.move(to: CGPoint(x: 7.5 * s, y: side * 2.2 * s))
-                fang.addQuadCurve(
-                    to: CGPoint(x: (15.5 + flare * 3.8) * s, y: side * (1.6 + flare * 1.9) * s),
-                    control: CGPoint(x: 12.5 * s, y: side * (3.1 + spread * 0.8))
-                )
-                fang.addQuadCurve(
-                    to: CGPoint(x: 8.8 * s, y: side * 1.0 * s),
-                    control: CGPoint(x: 11.8 * s, y: side * (1.6 + spread * 0.25))
-                )
-                fang.closeSubpath()
-                layerCtx.fill(fang, with: .color(Color(red: 0.04, green: 0.045, blue: 0.06)))
-                layerCtx.stroke(fang, with: .color(.white.opacity(0.42)), lineWidth: 0.65 * s)
-            }
-
-            // Slim matte-black recluse abdomen
-            let abdRect = CGRect(
-                x: (-20.4 - breath * 0.3) * s,
-                y: (-4.4 - breath * 0.15) * s,
-                width: (17.6 + breath * 0.4) * s,
-                height: (8.8 + breath * 0.3) * s
-            )
-            layerCtx.fill(Path(ellipseIn: abdRect), with: .color(engine.style.tinted((0.032, 0.035, 0.048), by: 0.42)))
-            layerCtx.stroke(Path(ellipseIn: abdRect), with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
-
-            // Narrow matte-black violin cephalothorax
-            let headRect = CGRect(x: -3.7 * s, y: -4.1 * s, width: 12.4 * s, height: 8.2 * s)
-            layerCtx.fill(Path(ellipseIn: headRect), with: .color(engine.style.tinted((0.038, 0.042, 0.056), by: 0.42)))
-            layerCtx.stroke(Path(ellipseIn: headRect), with: .color(.white.opacity(0.42)), lineWidth: 0.7 * s)
-
-            // ONLY 2 razor-sharp glowing crimson hunter eyes (pure Apple minimalism + terrifying realism)
-            let eyeCol = spider.mode == .lunging || spider.mode == .chewing
-                ? Color(red: 1.0, green: 0.42, blue: 0.12)
-                : crimson
-            for ey in [-1.65, 1.65] as [CGFloat] {
-                let er: CGFloat = 1.25 * s
-                let ex: CGFloat = 7.7 * s
-                let glow = CGRect(x: ex - er * 2.4, y: ey * s - er * 2.4, width: er * 4.8, height: er * 4.8)
-                layerCtx.fill(Path(ellipseIn: glow), with: .color(eyeCol.opacity(0.42)))
-                let dot = CGRect(x: ex - er, y: ey * s - er, width: er * 2, height: er * 2)
-                layerCtx.fill(Path(ellipseIn: dot), with: .color(eyeCol))
-            }
-        }
-    }
-
-    private func taperedSegment(from a: CGPoint, to b: CGPoint, startHalfWidth w1: CGFloat, endHalfWidth w2: CGFloat) -> Path {
-        let dx = b.x - a.x
-        let dy = b.y - a.y
-        let len = max(0.001, hypot(dx, dy))
-        let nx = -dy / len
-        let ny = dx / len
-
-        var p = Path()
-        p.move(to: CGPoint(x: a.x + nx * w1, y: a.y + ny * w1))
-        p.addLine(to: CGPoint(x: b.x + nx * w2, y: b.y + ny * w2))
-        p.addLine(to: CGPoint(x: b.x - nx * w2, y: b.y - ny * w2))
-        p.addLine(to: CGPoint(x: a.x - nx * w1, y: a.y - ny * w1))
-        p.closeSubpath()
-        return p
+        SpiderFigure.draw(
+            context: &context, pos: spider.pos, heading: spider.angle, scale: s,
+            feet: spider.legs.map { SpiderFigure.Foot(bone: $0.cfg, pos: $0.pos, lift: $0.lift / (11 * s)) },
+            sec: now, look: .init(style: engine.style, surface: .unknown, fangs: spider.fangFlare)
+        )
     }
 }

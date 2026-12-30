@@ -554,7 +554,7 @@ private final class BrainSimulation: ObservableObject {
                         Gradient(colors: [Color(red: 0.62, green: 0.72, blue: 1.0).opacity(0.20), .clear]), center: spider.pos, startRadius: 4, endRadius: light
                     )
                 )
-                SpiderRenderer.draw(context: &layer, spider: spider, sec: Double(clock), onLightSurface: false, style: style, lift: 0.62)
+                spider.draw(context: &layer, sec: Double(clock), surface: .dark, style: style)
             }
         }
     }

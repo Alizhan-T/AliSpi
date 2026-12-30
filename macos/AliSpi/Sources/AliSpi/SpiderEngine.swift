@@ -2,20 +2,8 @@ import AppKit
 import Foundation
 import SwiftUI
 
-struct LegConfig {
-    let side: CGFloat       // -1 left, +1 right
-    let idx: Int            // 0 front -> 3 back
-    let hipFwd: CGFloat
-    let hipSide: CGFloat
-    let restFwd: CGFloat
-    let restSide: CGFloat
-    let l1: CGFloat
-    let l2: CGFloat
-    let group: Int
-}
-
 struct SpiderLeg {
-    let cfg: LegConfig
+    let cfg: SpiderFigure.Bone
     var pos: CGPoint
     var startPos: CGPoint
     var targetPos: CGPoint
@@ -53,18 +41,6 @@ struct SpiderEntity {
     var sniffTime: CGFloat = 0
     var legs: [SpiderLeg] = []
 
-    // Razor-slender, long-legged predatory Shadow Recluse proportions
-    static let legConfigs: [LegConfig] = [
-        LegConfig(side: -1, idx: 0, hipFwd:  7.5, hipSide: -2.2, restFwd:  66, restSide: -25, l1: 44, l2: 46, group: 0),
-        LegConfig(side:  1, idx: 0, hipFwd:  7.5, hipSide:  2.2, restFwd:  66, restSide:  25, l1: 44, l2: 46, group: 1),
-        LegConfig(side: -1, idx: 1, hipFwd:  3.0, hipSide: -2.8, restFwd:  24, restSide: -62, l1: 41, l2: 43, group: 1),
-        LegConfig(side:  1, idx: 1, hipFwd:  3.0, hipSide:  2.8, restFwd:  24, restSide:  62, l1: 41, l2: 43, group: 0),
-        LegConfig(side: -1, idx: 2, hipFwd: -2.0, hipSide: -2.8, restFwd: -20, restSide: -55, l1: 38, l2: 40, group: 0),
-        LegConfig(side:  1, idx: 2, hipFwd: -2.0, hipSide:  2.8, restFwd: -20, restSide:  55, l1: 38, l2: 40, group: 1),
-        LegConfig(side: -1, idx: 3, hipFwd: -6.5, hipSide: -2.2, restFwd: -62, restSide: -28, l1: 45, l2: 47, group: 1),
-        LegConfig(side:  1, idx: 3, hipFwd: -6.5, hipSide:  2.2, restFwd: -62, restSide:  28, l1: 45, l2: 47, group: 0),
-    ]
-
     init(id: Int, start: CGPoint, scale: CGFloat, accentColor: Color) {
         self.id = id
         self.pos = start
@@ -72,7 +48,7 @@ struct SpiderEntity {
         self.accentColor = accentColor
         self.maxSpeed = scale >= 1.0 ? 700 : 790
         self.bobPhase = CGFloat.random(in: 0...(2 * .pi))
-        self.legs = Self.legConfigs.map { cfg in
+        self.legs = SpiderFigure.bones.map { cfg in
             let p = Self.localToWorld(pos: start, angle: .pi / 2, fwd: cfg.restFwd * scale, side: cfg.restSide * scale)
             return SpiderLeg(cfg: cfg, pos: p, startPos: p, targetPos: p)
         }
@@ -664,7 +640,7 @@ final class SpiderEngine: ObservableObject {
         let s = spiders[i].scale
         let speedNorm = min(1.3, max(0, speed / spiders[i].maxSpeed))
         let lead = 18 * speedNorm * s
-        let stepThreshold = (18 + 11 * speedNorm) * s
+        let stepThreshold = (15 + 10 * speedNorm) * s
         let stepDur = max(0.042, 0.105 + (0.052 - 0.105) * speedNorm)
 
         var steppingByGroup = [0, 0]
@@ -714,7 +690,7 @@ final class SpiderEngine: ObservableObject {
 
             // Hard anatomical reach clamp so desktop spider legs never stretch behind
             let hip = spiders[i].localToWorld(fwd: cfg.hipFwd * s, side: cfg.hipSide * s)
-            let maxReach = (cfg.l1 + cfg.l2) * s * 0.94
+            let maxReach = (cfg.l1 + cfg.l2) * s * 0.96
             let rdx = spiders[i].legs[li].pos.x - hip.x
             let rdy = spiders[i].legs[li].pos.y - hip.y
             let rd = hypot(rdx, rdy)

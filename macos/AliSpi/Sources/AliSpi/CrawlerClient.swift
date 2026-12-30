@@ -22,6 +22,7 @@ final class CrawlerClient: ObservableObject {
     @Published var currentWave: Int = 1
     @Published var followupQuery: String = ""
     @Published var expandedQueries: [String: String] = [:]
+    private(set) var currentQuery: String = ""
     @Published var langHits: [String: Int] = [:]
     @Published var discoveredTabs: [DiscoveredNodePayload] = []
     @Published var results: [CrawlResultItem] = []
@@ -140,6 +141,7 @@ final class CrawlerClient: ObservableObject {
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        currentQuery = trimmed
 
         if wsTask == nil || !isConnected { connect() }
 

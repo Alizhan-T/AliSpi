@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Variant #5 ("Silk Tension") native 120fps launch intro overlay.
-/// Realistic 3-segment foot-planted spider sprints across suspended silver silk strands
+/// The spider sprints across suspended silver silk strands
 /// that physically sag under its weight and vibrate after release, then smoothly unveils AliSpi.
 struct LaunchIntroOverlay: View {
     var onFinished: () -> Void
@@ -24,22 +24,8 @@ struct LaunchIntroOverlay: View {
     }
 }
 
-// MARK: - Photorealistic 3-Segment World-Space Foot-Locked Spider Rig
-
-private struct LaunchLegSpec {
-    let side: CGFloat
-    let hf: CGFloat
-    let hs: CGFloat
-    let rf: CGFloat
-    let rs: CGFloat
-    let l1: CGFloat
-    let l2: CGFloat
-    let l3: CGFloat
-    let grp: Int
-}
-
 private struct LaunchLegState {
-    let spec: LaunchLegSpec
+    let spec: SpiderFigure.Bone
     var pos: CGPoint
     var start: CGPoint
     var target: CGPoint
@@ -67,21 +53,6 @@ private struct DustMote {
 private final class SilkTensionSimulation: ObservableObject {
     private static let totalDuration: Double = 2.12
 
-    private static let legSpecs: [LaunchLegSpec] = [
-        // Pair 1: long probing front legs
-        LaunchLegSpec(side: -1, hf:  8, hs: -3.2, rf:  54, rs: -24, l1: 35, l2: 33, l3: 18, grp: 0),
-        LaunchLegSpec(side:  1, hf:  8, hs:  3.2, rf:  54, rs:  24, l1: 35, l2: 33, l3: 18, grp: 1),
-        // Pair 2: wide lateral runners
-        LaunchLegSpec(side: -1, hf:  3, hs: -4.2, rf:  20, rs: -52, l1: 33, l2: 32, l3: 16, grp: 1),
-        LaunchLegSpec(side:  1, hf:  3, hs:  4.2, rf:  20, rs:  52, l1: 33, l2: 32, l3: 16, grp: 0),
-        // Pair 3: agile mid-rear stabilizers
-        LaunchLegSpec(side: -1, hf: -2, hs: -4.2, rf: -18, rs: -48, l1: 31, l2: 30, l3: 15, grp: 0),
-        LaunchLegSpec(side:  1, hf: -2, hs:  4.2, rf: -18, rs:  48, l1: 31, l2: 30, l3: 15, grp: 1),
-        // Pair 4: powerful hind push-legs
-        LaunchLegSpec(side: -1, hf: -7, hs: -3.2, rf: -52, rs: -28, l1: 36, l2: 36, l3: 18, grp: 1),
-        LaunchLegSpec(side:  1, hf: -7, hs:  3.2, rf: -52, rs:  28, l1: 36, l2: 36, l3: 18, grp: 0),
-    ]
-
     private static let dust: [DustMote] = (0..<28).map { i in
         let fi = Double(i)
         return DustMote(
@@ -108,6 +79,7 @@ private final class SilkTensionSimulation: ObservableObject {
     private var spiderVel: CGPoint = .zero
     private var spiderHeading: CGFloat = 0.2
     private var spiderScale: CGFloat = 1.0
+    private let style = SpiderStyle.saved
     private var activeStrand: Int = -1
     private var spiderAlpha: Double = 1.0
     private var legs: [LaunchLegState] = []
@@ -292,9 +264,9 @@ private final class SilkTensionSimulation: ObservableObject {
             }
         }
 
-        // 3. Photorealistic 3-segment Shadow Recluse running on the silk
+        // 3. The spider running on the silk
         if spiderAlpha > 0.01 {
-            drawSpider(context: &context, lightPos: CGPoint(x: w * 0.35, y: 0))
+            drawSpider(context: &context)
         }
     }
 
@@ -305,8 +277,8 @@ private final class SilkTensionSimulation: ObservableObject {
         spiderVel = .zero
         spiderHeading = heading
         spiderScale = scale
-        legs = Self.legSpecs.map { sp in
-            let p = localToWorld(pos, heading, sp.rf * scale, sp.rs * scale)
+        legs = SpiderFigure.bones.map { sp in
+            let p = localToWorld(pos, heading, sp.restFwd * scale, sp.restSide * scale)
             return LaunchLegState(spec: sp, pos: p, start: p, target: p)
         }
     }
@@ -327,7 +299,7 @@ private final class SilkTensionSimulation: ObservableObject {
 
         var grpActive = [0, 0]
         for l in legs where l.stepping {
-            grpActive[l.spec.grp] += 1
+            grpActive[l.spec.group] += 1
         }
 
         let strideThresh = 22 * scale * (1 + min(0.9, speed / 900))
@@ -336,7 +308,7 @@ private final class SilkTensionSimulation: ObservableObject {
 
         for i in legs.indices {
             let sp = legs[i].spec
-            let ideal = localToWorld(spiderPos, spiderHeading, sp.rf * scale, sp.rs * scale)
+            let ideal = localToWorld(spiderPos, spiderHeading, sp.restFwd * scale, sp.restSide * scale)
 
             if legs[i].stepping {
                 legs[i].stepT += dt / stepDur
@@ -356,7 +328,7 @@ private final class SilkTensionSimulation: ObservableObject {
             } else {
                 legs[i].lift = 0
                 let err = hypot(ideal.x - legs[i].pos.x, ideal.y - legs[i].pos.y)
-                let otherBusy = grpActive[1 - sp.grp] > 0
+                let otherBusy = grpActive[1 - sp.group] > 0
                 if err > strideThresh * 2.8 {
                     legs[i].pos = ideal
                 } else if err > strideThresh && !otherBusy {
@@ -367,223 +339,18 @@ private final class SilkTensionSimulation: ObservableObject {
                         x: ideal.x + spiderVel.x * leadTime,
                         y: ideal.y + spiderVel.y * leadTime
                     )
-                    grpActive[sp.grp] += 1
+                    grpActive[sp.group] += 1
                 }
             }
         }
     }
 
-    // MARK: - Photorealistic 3-Segment Chitin & Directional Lighting Renderer
-
-    private func drawSpider(context: inout GraphicsContext, lightPos: CGPoint) {
-        let sc = spiderScale
-        let alpha = spiderAlpha
-
-        let ldx = spiderPos.x - lightPos.x
-        let ldy = spiderPos.y - lightPos.y
-        let ld = max(1, hypot(ldx, ldy))
-        let shDirX = ldx / ld
-        let shDirY = ldy / ld
-        let bodyShX = shDirX * 5 * sc
-        let bodyShY = shDirY * 6 * sc
-
-        // 1. Contact & elevation shadows on glass
-        for l in legs {
-            let sp = l.spec
-            let hip = localToWorld(spiderPos, spiderHeading, sp.hf * sc, sp.hs * sc)
-            let l1 = sp.l1 * sc
-            let l2 = (sp.l2 + sp.l3 * 0.85) * sc
-            let knee = solve2Bone(hip: hip, foot: l.pos, l1: l1, l2: l2, bendSign: -sp.side)
-            let footOff = l.lift * 9 * sc
-            let kneeOff = (9 + l.lift * 6) * sc
-
-            var sh = Path()
-            sh.move(to: CGPoint(x: hip.x + bodyShX, y: hip.y + bodyShY))
-            sh.addLine(to: CGPoint(x: knee.x + shDirX * kneeOff, y: knee.y + shDirY * kneeOff))
-            sh.addLine(to: CGPoint(x: l.pos.x + shDirX * footOff, y: l.pos.y + shDirY * footOff))
-            context.stroke(
-                sh,
-                with: .color(.black.opacity(0.60 * alpha * (1 - Double(l.lift) * 0.35))),
-                style: StrokeStyle(lineWidth: 2.8 * sc, lineCap: .round, lineJoin: .round)
-            )
-
-            if l.lift < 0.15 {
-                let dotRect = CGRect(x: l.pos.x - 2.2 * sc, y: l.pos.y - 1.5 * sc, width: 4.4 * sc, height: 3.0 * sc)
-                context.fill(Path(ellipseIn: dotRect), with: .color(.black.opacity(0.70 * alpha)))
-            }
-        }
-
-        // Body ground shadow
-        context.drawLayer { layer in
-            layer.translateBy(x: spiderPos.x + bodyShX, y: spiderPos.y + bodyShY)
-            layer.rotate(by: .radians(spiderHeading))
-            layer.fill(
-                Path(ellipseIn: CGRect(x: -24 * sc, y: -8 * sc, width: 36 * sc, height: 16 * sc)),
-                with: .color(.black.opacity(0.55 * alpha))
-            )
-        }
-
-        // 2. 8 articulated 3-segment legs (Femur -> Patella -> Tibia -> Tarsus)
-        for l in legs {
-            let sp = l.spec
-            let hip = localToWorld(spiderPos, spiderHeading, sp.hf * sc, sp.hs * sc)
-            let l1 = sp.l1 * sc
-            let l2 = (sp.l2 + sp.l3 * 0.85) * sc
-            let knee = solve2Bone(hip: hip, foot: l.pos, l1: l1, l2: l2, bendSign: -sp.side)
-            let ankle = CGPoint(
-                x: lerp(knee.x, l.pos.x, 0.68) + (knee.x - l.pos.x) * 0.04,
-                y: lerp(knee.y, l.pos.y, 0.68) - 2.2 * sc
-            )
-
-            // Matte-satin obsidian femur
-            var femur = Path()
-            femur.move(to: hip)
-            femur.addLine(to: knee)
-            context.stroke(
-                femur,
-                with: .color(Color(red: 0.07, green: 0.082, blue: 0.118).opacity(alpha)),
-                style: StrokeStyle(lineWidth: 2.5 * sc, lineCap: .round)
-            )
-
-            // Directional studio rim highlight on femur
-            var rim = Path()
-            rim.move(to: CGPoint(x: hip.x - shDirX * 0.6 * sc, y: hip.y - shDirY * 0.6 * sc))
-            rim.addLine(to: CGPoint(x: knee.x - shDirX * 0.6 * sc, y: knee.y - shDirY * 0.6 * sc))
-            context.stroke(
-                rim,
-                with: .color(Color(red: 0.82, green: 0.88, blue: 0.97).opacity(0.28 * alpha)),
-                style: StrokeStyle(lineWidth: 0.75 * sc, lineCap: .round)
-            )
-
-            // Patella cap
-            context.fill(
-                Path(ellipseIn: CGRect(x: knee.x - 1.55 * sc, y: knee.y - 1.55 * sc, width: 3.1 * sc, height: 3.1 * sc)),
-                with: .color(Color(red: 0.12, green: 0.14, blue: 0.20).opacity(alpha))
-            )
-            context.fill(
-                Path(ellipseIn: CGRect(x: knee.x - shDirX * 0.5 * sc - 0.65 * sc, y: knee.y - shDirY * 0.5 * sc - 0.65 * sc, width: 1.3 * sc, height: 1.3 * sc)),
-                with: .color(.white.opacity(0.34 * alpha))
-            )
-
-            // Slender tibia + gleam
-            var tibia = Path()
-            tibia.move(to: knee)
-            tibia.addLine(to: ankle)
-            context.stroke(
-                tibia,
-                with: .color(Color(red: 0.05, green: 0.062, blue: 0.095).opacity(alpha)),
-                style: StrokeStyle(lineWidth: 1.55 * sc, lineCap: .round)
-            )
-            context.stroke(
-                tibia,
-                with: .color(Color(red: 0.78, green: 0.84, blue: 0.94).opacity(0.19 * alpha)),
-                style: StrokeStyle(lineWidth: 0.5 * sc, lineCap: .round)
-            )
-
-            // Needle tarsus tip
-            var tarsus = Path()
-            tarsus.move(to: ankle)
-            tarsus.addLine(to: l.pos)
-            context.stroke(
-                tarsus,
-                with: .color(Color(red: 0.035, green: 0.043, blue: 0.062).opacity(alpha)),
-                style: StrokeStyle(lineWidth: 0.9 * sc, lineCap: .round)
-            )
-        }
-
-        // 3. Sculpted abdomen, waist, cephalothorax, pedipalps, wet specular eyes
-        context.drawLayer { layer in
-            layer.translateBy(x: spiderPos.x, y: spiderPos.y)
-            layer.rotate(by: .radians(spiderHeading))
-
-            let breathe = 1.0 + CGFloat(sin(sec * 3.8)) * 0.03
-            let palpTwitch = CGFloat(sin(sec * 11.0)) * 0.9 * sc
-
-            // Front pedipalps
-            for s in [-1.0, 1.0] as [CGFloat] {
-                var palp = Path()
-                palp.move(to: CGPoint(x: 8.5 * sc, y: s * 2.5 * sc))
-                palp.addQuadCurve(
-                    to: CGPoint(x: 18.8 * sc, y: s * 2.1 * sc),
-                    control: CGPoint(x: 15.5 * sc, y: s * (5.2 * sc + palpTwitch * s))
-                )
-                layer.stroke(
-                    palp,
-                    with: .color(Color(red: 0.095, green: 0.11, blue: 0.16).opacity(alpha)),
-                    style: StrokeStyle(lineWidth: 1.55 * sc, lineCap: .round)
-                )
-                layer.stroke(
-                    palp,
-                    with: .color(Color(red: 0.86, green: 0.91, blue: 1.0).opacity(0.22 * alpha)),
-                    style: StrokeStyle(lineWidth: 0.5 * sc, lineCap: .round)
-                )
-            }
-
-            // Sculpted glossy-matte abdomen
-            let abdW = 22.8 * sc * breathe
-            let abdH = 11.4 * sc * breathe
-            let abdRect = CGRect(x: -13.5 * sc - abdW * 0.5, y: -abdH * 0.5, width: abdW, height: abdH)
-            let abdPath = Path(ellipseIn: abdRect)
-            let abdGrad = Gradient(colors: [
-                Color(red: 0.165, green: 0.188, blue: 0.251).opacity(alpha),
-                Color(red: 0.067, green: 0.078, blue: 0.114).opacity(alpha),
-                Color(red: 0.020, green: 0.024, blue: 0.035).opacity(alpha),
-            ])
-            layer.fill(
-                abdPath,
-                with: .radialGradient(abdGrad, center: CGPoint(x: -10 * sc, y: -2.5 * sc), startRadius: 1 * sc, endRadius: 12.5 * sc)
-            )
-            layer.stroke(abdPath, with: .color(Color(red: 0.86, green: 0.91, blue: 1.0).opacity(0.20 * alpha)), lineWidth: 0.75 * sc)
-
-            // Subtle deep crimson dorsal mark
-            var mark = Path()
-            mark.move(to: CGPoint(x: -17 * sc, y: 0))
-            mark.addLine(to: CGPoint(x: -12.5 * sc, y: -1.6 * sc))
-            mark.addLine(to: CGPoint(x: -9 * sc, y: 0))
-            mark.addLine(to: CGPoint(x: -12.5 * sc, y: 1.6 * sc))
-            mark.closeSubpath()
-            layer.fill(mark, with: .color(Color(red: 0.69, green: 0.09, blue: 0.19).opacity(0.75 * alpha)))
-
-            // Pedicel waist
-            layer.fill(
-                Path(CGRect(x: -4 * sc, y: -1.8 * sc, width: 3 * sc, height: 3.6 * sc)),
-                with: .color(Color(red: 0.035, green: 0.043, blue: 0.062).opacity(alpha))
-            )
-
-            // Sculpted cephalothorax
-            let cephRect = CGRect(x: 3.5 * sc - 7.2 * sc, y: -4.7 * sc, width: 14.4 * sc, height: 9.4 * sc)
-            let cephPath = Path(ellipseIn: cephRect)
-            let cephGrad = Gradient(colors: [
-                Color(red: 0.196, green: 0.224, blue: 0.298).opacity(alpha),
-                Color(red: 0.075, green: 0.090, blue: 0.133).opacity(alpha),
-                Color(red: 0.024, green: 0.027, blue: 0.043).opacity(alpha),
-            ])
-            layer.fill(
-                cephPath,
-                with: .radialGradient(cephGrad, center: CGPoint(x: 5 * sc, y: -2 * sc), startRadius: 0.8 * sc, endRadius: 8 * sc)
-            )
-            layer.stroke(cephPath, with: .color(Color(red: 0.86, green: 0.91, blue: 1.0).opacity(0.24 * alpha)), lineWidth: 0.75 * sc)
-
-            // Wet-specular primary crimson eyes + micro secondary eyes
-            for s in [-1.0, 1.0] as [CGFloat] {
-                let ex = 9.2 * sc
-                let ey = s * 2.0 * sc
-                let glowRect = CGRect(x: ex - 3.2 * sc, y: ey - 3.2 * sc, width: 6.4 * sc, height: 6.4 * sc)
-                layer.fill(Path(ellipseIn: glowRect), with: .color(Color(red: 0.90, green: 0.15, blue: 0.29).opacity(0.32 * alpha)))
-
-                let eyeRect = CGRect(x: ex - 1.45 * sc, y: ey - 1.45 * sc, width: 2.9 * sc, height: 2.9 * sc)
-                layer.fill(Path(ellipseIn: eyeRect), with: .color(Color(red: 0.86, green: 0.11, blue: 0.24).opacity(0.95 * alpha)))
-
-                let glintRect = CGRect(x: 9.6 * sc - 0.52 * sc, y: s * 1.75 * sc - 0.52 * sc, width: 1.04 * sc, height: 1.04 * sc)
-                layer.fill(Path(ellipseIn: glintRect), with: .color(.white.opacity(0.92 * alpha)))
-
-                // Tiny secondary lateral eyes
-                let sec1 = CGRect(x: 7.6 * sc - 0.55 * sc, y: s * 3.3 * sc - 0.55 * sc, width: 1.1 * sc, height: 1.1 * sc)
-                let sec2 = CGRect(x: 6.6 * sc - 0.45 * sc, y: s * 2.1 * sc - 0.45 * sc, width: 0.9 * sc, height: 0.9 * sc)
-                layer.fill(Path(ellipseIn: sec1), with: .color(Color(red: 0.82, green: 0.88, blue: 1.0).opacity(0.42 * alpha)))
-                layer.fill(Path(ellipseIn: sec2), with: .color(Color(red: 0.82, green: 0.88, blue: 1.0).opacity(0.42 * alpha)))
-            }
-        }
+    private func drawSpider(context: inout GraphicsContext) {
+        SpiderFigure.draw(
+            context: &context, pos: spiderPos, heading: spiderHeading, scale: spiderScale,
+            feet: legs.map { SpiderFigure.Foot(bone: $0.spec, pos: $0.pos, lift: $0.lift) },
+            sec: sec, look: .init(style: style, surface: .dark, opacity: spiderAlpha)
+        )
     }
 
     // MARK: - Math Helpers
@@ -592,16 +359,6 @@ private final class SilkTensionSimulation: ObservableObject {
         let c = cos(h)
         let s = sin(h)
         return CGPoint(x: pos.x + c * fwd - s * side, y: pos.y + s * fwd + c * side)
-    }
-
-    private func solve2Bone(hip: CGPoint, foot: CGPoint, l1: CGFloat, l2: CGFloat, bendSign: CGFloat) -> CGPoint {
-        let dx = foot.x - hip.x
-        let dy = foot.y - hip.y
-        let d = max(4, min(l1 + l2 - 0.4, hypot(dx, dy)))
-        let base = atan2(dy, dx)
-        let cosA = max(-1, min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
-        let ang = base + bendSign * acos(cosA)
-        return CGPoint(x: hip.x + cos(ang) * l1, y: hip.y + sin(ang) * l1)
     }
 
     private func clamp(_ v: Double, _ a: Double, _ b: Double) -> Double {
