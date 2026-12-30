@@ -23,6 +23,26 @@ def _safe_slug(text: str, max_len: int = 42) -> str:
     return (cleaned[:max_len] or "crawl").strip("_")
 
 
+def _clean_folder_name(query: str, max_len: int = 48) -> str:
+    """Human-readable macOS folder name (spaces kept, illegal path characters removed)."""
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", (query or "").strip())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rsplit(" ", 1)[0].strip(" .") or cleaned[:max_len].strip(" .")
+    return cleaned or "Поиск"
+
+
+def _unique_folder(base_dir: Path, name: str) -> Path:
+    root = base_dir.expanduser().resolve()
+    candidate = root / name
+    if not candidate.exists():
+        return candidate
+    idx = 2
+    while (root / f"{name} ({idx})").exists():
+        idx += 1
+    return root / f"{name} ({idx})"
+
+
 def _write_webloc(path: Path, url: str) -> None:
     """Create a native macOS .webloc internet shortcut file."""
     escaped = (
@@ -45,20 +65,23 @@ def _write_webloc(path: Path, url: str) -> None:
     path.write_text(plist, encoding="utf-8")
 
 
-STALL_SECONDS = 300
+STALL_SECONDS = 45
 KEEP_FREE_BYTES = 2 * 1024**3  # never fill the disk completely
 PROGRESS_PREFIX = "ALISPI_PROGRESS"
 STARTED_MARK = "ALISPI_STARTED"
 
 VIDEO_FAILURES = {
     "no_space": ("не хватает места на диске", "not enough disk space"),
-    "live": ("идёт прямой эфир", "live broadcast"),
+    "live": ("прямой эфир или превью", "live broadcast or short preview"),
     "timeout": ("скачивание зависло", "download stalled"),
     "protected": ("защищено от скачивания", "DRM-protected"),
     "login": ("нужен вход на сайт", "login required"),
     "unsupported": ("сайт не поддерживается", "site not supported"),
     "error": ("ошибка сайта или сети", "site or network error"),
 }
+
+
+_DIRECT_MEDIA_URL_RE = re.compile(r"\.(?:mp4|m3u8|webm)(?:[?#].*)?$", re.I)
 
 
 def _classify_failure(stderr: str) -> str:
@@ -123,26 +146,41 @@ def _video_format(can_merge: bool) -> str:
     )
 
 
-async def _download_video_mp4(
+async def _run_ytdlp_once(
     url: str,
     target_dir: Path,
     max_bytes: int,
     on_fraction: Callable[[float], Awaitable[None]] | None = None,
+    referer: str = "",
+    impersonate: bool = False,
+    title: str = "",
 ) -> str | None:
-    """Download one video of any length via yt-dlp. Returns None on success, otherwise a VIDEO_FAILURES key.
-
-    There is no total time limit: the download stops only if yt-dlp stays silent for STALL_SECONDS.
-    """
-    if max_bytes <= 0:
-        return "no_space"
     ffmpeg = _find_ffmpeg()
     node = _find_node()
+    # Direct .mp4/.m3u8 URLs often have numeric filenames (e.g. 49378.mp4); use the page title when available
+    if title and _DIRECT_MEDIA_URL_RE.search(url):
+        safe_title = _clean_folder_name(title, 54).replace("%", "%%")
+        out_template = str(target_dir / f"{safe_title} [%(id)s].%(ext)s")
+    else:
+        out_template = str(target_dir / "%(title).60s [%(id)s].%(ext)s")
     cmd = [
         sys.executable,
         "-m",
         "yt_dlp",
         *(["--ffmpeg-location", ffmpeg] if ffmpeg else []),
         *(["--js-runtimes", f"node:{node}"] if node else []),
+        *(["--referer", referer] if referer else []),
+        *(["--impersonate", "chrome"] if impersonate else []),
+        "--socket-timeout",
+        "8",
+        "--retries",
+        "1",
+        "--fragment-retries",
+        "2",
+        "--extractor-retries",
+        "1",
+        "--concurrent-fragments",
+        "6",
         "--no-playlist",
         "--no-warnings",
         "--newline",
@@ -154,7 +192,7 @@ async def _download_video_mp4(
         "--print",
         "after_move:filepath",
         "--match-filters",
-        "!is_live",  # a running broadcast never ends
+        "!is_live & duration>=?25",  # skip live streams and <25s previews; ? allows unknown duration on direct MP4s
         "--max-filesize",
         str(max_bytes),
         "-f",
@@ -162,7 +200,7 @@ async def _download_video_mp4(
         "--merge-output-format",
         "mp4",
         "-o",
-        str(target_dir / "%(title).60s [%(id)s].%(ext)s"),
+        out_template,
         url,
     ]
     saved = ""
@@ -211,6 +249,27 @@ async def _download_video_mp4(
         return "error"
 
 
+async def _download_video_mp4(
+    url: str,
+    target_dir: Path,
+    max_bytes: int,
+    on_fraction: Callable[[float], Awaitable[None]] | None = None,
+    referer: str = "",
+    title: str = "",
+) -> str | None:
+    """Download one video via yt-dlp, retrying once with browser TLS impersonation on generic site/HTTP errors."""
+    if max_bytes <= 0:
+        return "no_space"
+    reason = await _run_ytdlp_once(
+        url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=False, title=title
+    )
+    if reason == "error":
+        reason = await _run_ytdlp_once(
+            url, target_dir, max_bytes, on_fraction, referer=referer, impersonate=True, title=title
+        )
+    return reason
+
+
 async def export_crawl_to_folder(
     base_dir: Path,
     query: str,
@@ -223,13 +282,12 @@ async def export_crawl_to_folder(
     on_video: Callable[[int, int, float], Awaitable[None]] | None = None,
 ) -> dict[str, Any]:
     """Create a structured local folder containing SUMMARY.md, results.json, notes, shortcuts, and optional MP4s."""
-    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    folder_name = f"{stamp}_{_safe_slug(query)}"
-    out_dir = base_dir.expanduser().resolve() / folder_name
+    out_dir = _unique_folder(base_dir, _clean_folder_name(query))
 
     articles_dir = out_dir / "articles"
     github_dir = out_dir / "github"
     videos_dir = out_dir / "videos"
+    video_links_dir = videos_dir / "links"
     for d in (out_dir, articles_dir, github_dir, videos_dir):
         d.mkdir(parents=True, exist_ok=True)
 
@@ -286,9 +344,10 @@ async def export_crawl_to_folder(
             timestamps = (r.extra or {}).get("timestamps") or []
             if timestamps:
                 note_md += "## Timestamps\n\n" + "\n".join(f"- {ts}" for ts in timestamps) + "\n"
-            (videos_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
-            _write_webloc(videos_dir / f"{fname}.webloc", r.url)
-            if download_videos and len(videos_to_download) < max_video_downloads:
+            video_links_dir.mkdir(parents=True, exist_ok=True)
+            (video_links_dir / f"{fname}.md").write_text(note_md, encoding="utf-8")
+            _write_webloc(video_links_dir / f"{fname}.webloc", r.url)
+            if download_videos:
                 videos_to_download.append(r)
 
         else:
@@ -300,34 +359,73 @@ async def export_crawl_to_folder(
         clone_script.write_text("\n".join(clone_lines) + "\n", encoding="utf-8")
         clone_script.chmod(0o755)
 
-    # 3. Optional real MP4 downloads via yt-dlp (bounded size + timeout)
+    # 3. Optional real MP4 downloads via yt-dlp (pulls backup candidates if earlier ones fail on blocked hosts)
     failures: list[dict[str, str]] = []
-    total = len(videos_to_download)
-    fractions = [0.0] * total
-    finished = 0
-    max_bytes = (shutil.disk_usage(videos_dir).free - KEEP_FREE_BYTES) // max(1, total)
+    goal = min(len(videos_to_download), max_video_downloads)
+    fractions: dict[int, float] = {}
+    succeeded = 0
+    attempted = 0
+    best_progress = 0.0
+    max_bytes = (shutil.disk_usage(videos_dir).free - KEEP_FREE_BYTES) // max(1, goal)
 
     async def _report(index: int, fraction: float) -> None:
+        nonlocal best_progress
         fractions[index] = fraction
-        if on_video:
-            await on_video(finished, total, sum(fractions) / total)
+        if on_video and goal:
+            raw = min(1.0, sum(fractions.values()) / goal)
+            best_progress = max(best_progress, raw)
+            await on_video(min(attempted, goal), goal, best_progress)
 
-    async def _download(index: int, r: CrawlResult) -> None:
-        nonlocal finished
-        reason = await _download_video_mp4(r.url, videos_dir, max_bytes, lambda f: _report(index, f))
-        if reason:
-            label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
-            failures.append({"title": r.translated_title, "url": r.url, "reason": label})
-        finished += 1
-        await _report(index, 1.0)
+    queue: asyncio.Queue[tuple[int, CrawlResult]] = asyncio.Queue()
+    for i, r in enumerate(videos_to_download):
+        queue.put_nowait((i, r))
 
-    if total:
+    async def _worker() -> None:
+        nonlocal succeeded, attempted
+        while True:
+            if succeeded >= goal:
+                return
+            try:
+                index, r = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            referer = str((r.extra or {}).get("referer") or "")
+            cb = lambda f, idx=index: _report(idx, f)
+            extra_kwargs: dict[str, Any] = {}
+            if referer:
+                extra_kwargs["referer"] = referer
+            if _DIRECT_MEDIA_URL_RE.search(r.url) and r.translated_title:
+                extra_kwargs["title"] = r.translated_title
+            reason = await _download_video_mp4(r.url, videos_dir, max_bytes, cb, **extra_kwargs)
+            attempted += 1
+            if reason:
+                label = VIDEO_FAILURES[reason][0 if target_lang == "ru" else 1]
+                failures.append({"title": r.translated_title, "url": r.url, "reason": label})
+                # Don't inflate progress when a failed candidate is replaced by a backup
+                if len(videos_to_download) > goal:
+                    fractions[index] = 0.0
+                else:
+                    fractions[index] = 1.0
+            else:
+                succeeded += 1
+                fractions[index] = 1.0
+            if on_video and goal:
+                raw = min(1.0, sum(fractions.values()) / goal)
+                nonlocal best_progress
+                best_progress = max(best_progress, raw)
+                await on_video(min(attempted, goal), goal, best_progress)
+
+    if goal:
         if on_video:
-            await on_video(0, total, 0.0)
-        await asyncio.gather(*(_download(i, r) for i, r in enumerate(videos_to_download)))
-        for leftover in videos_dir.glob("*.part"):
-            leftover.unlink(missing_ok=True)
-    downloaded_count = total - len(failures)
+            await on_video(0, goal, 0.0)
+        worker_count = min(4, len(videos_to_download))
+        await asyncio.gather(*(_worker() for _ in range(worker_count)))
+        if on_video:
+            await on_video(min(attempted, goal), goal, 1.0)
+        for pattern in ("*.part", "*.ytdl", "*.f[0-9]*.*"):
+            for leftover in videos_dir.glob(pattern):
+                leftover.unlink(missing_ok=True)
+    downloaded_count = succeeded
 
     # 4. Top-level SUMMARY.md
     lines = [

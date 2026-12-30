@@ -22,7 +22,7 @@ from bs4 import BeautifulSoup
 from ..config import RuntimeConfig
 from ..models import RawCandidate
 from ..relevance import coverage, detect_lang
-from ..safety import is_safe_candidate
+from ..safety import _SAFESEARCH_ADULT_PATTERN, is_safe_candidate
 
 Log = Callable[[str, str], Awaitable[None]]  # (russian, english)
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
@@ -53,24 +53,27 @@ class SearchEngine:
     safe_param: str
     link_selector: str
     browsers: tuple[str, ...]  # preferred browsers, best first
+    safe_off_param: str = ""
 
 
 ENGINES: tuple[SearchEngine, ...] = (
-    SearchEngine("Google", "https://www.google.com/search?q={q}&hl={hl}", "&safe=active", "#search a:has(h3), #rso a:has(h3)", ("chrome",)),
+    SearchEngine("Google", "https://www.google.com/search?q={q}&hl={hl}", "&safe=active", "#search a:has(h3), #rso a:has(h3)", ("chrome",), "&safe=off"),
     SearchEngine(
         "Yandex",
         "https://yandex.kz/search/?text={q}",
         "&family=yes",
         "li.serp-item a.OrganicTitle-Link, li.serp-item h2 a",
         ("yandex",),
+        "&fyandex=0",
     ),
-    SearchEngine("Bing", "https://www.bing.com/search?q={q}", "&adlt=strict", "li.b_algo h2 a", ("edge",)),
+    SearchEngine("Bing", "https://www.bing.com/search?q={q}", "&adlt=strict", "li.b_algo h2 a", ("edge",), "&adlt=off"),
     SearchEngine(
         "DuckDuckGo",
         "https://duckduckgo.com/?q={q}",
         "&kp=1",
         'a[data-testid="result-title-a"]',
         ("brave", "opera", "vivaldi"),
+        "&kp=-2",
     ),
 )
 YOUTUBE = SearchEngine(
@@ -105,13 +108,93 @@ def find_browsers() -> dict[str, str]:
     return found
 
 
+_NON_VIDEO_HOSTS: frozenset[str] = frozenset({
+    "localhost", "127.0.0.1", "reddit.com", "bbc.com", "bbc.co.uk", "cnn.com",
+    "nytimes.com", "theguardian.com", "reuters.com", "forbes.com", "bloomberg.com",
+    "washingtonpost.com", "twitter.com", "x.com", "facebook.com", "linkedin.com",
+    "medium.com", "substack.com", "pinterest.com", "github.com", "wikipedia.org",
+    "habr.com", "stackoverflow.com",
+})
+_YTDLP_SKIP_NAMES = (
+    "search", "user", "channel", "playlist", "feed", "tag",
+    "category", "list", "profile", "album", "series", "tab",
+)
+_YTDLP_TOK_RE = re.compile(r"[a-z][a-z0-9]{2,}", re.I)
+_YTDLP_DOM_RE = re.compile(r"([a-z][a-z0-9-]{2,})(?:\\d\*|\\d\+|\[0-9\]\*|\?)?\\\.", re.I)
+_ytdlp_index: dict[str, list[Any]] | None = None
+
+
+def _get_ytdlp_index() -> dict[str, list[Any]]:
+    global _ytdlp_index
+    if _ytdlp_index is not None:
+        return _ytdlp_index
+    idx: dict[str, list[Any]] = {}
+    try:
+        from yt_dlp.extractor import gen_extractors
+
+        for ie in gen_extractors():
+            low_name = ie.IE_NAME.lower()
+            if low_name == "generic" or any(tok in low_name for tok in _YTDLP_SKIP_NAMES):
+                continue
+            if ":" in low_name and not low_name.endswith((":vod", ":video", ":clip")):
+                continue
+            raw_valid = getattr(ie, "_VALID_URL", "")
+            if isinstance(raw_valid, (list, tuple)):
+                raw_valid = " ".join(str(x) for x in raw_valid)
+            elif not isinstance(raw_valid, str):
+                raw_valid = ""
+            labels = set(_YTDLP_TOK_RE.findall(low_name))
+            for m in _YTDLP_DOM_RE.findall(raw_valid.lower()):
+                labels.add(m.replace("-", ""))
+            for lb in labels:
+                idx.setdefault(lb, []).append(ie)
+    except Exception:
+        idx = {}
+    _ytdlp_index = idx
+    return _ytdlp_index
+
+
+def _has_ytdlp_video_extractor(url: str) -> bool:
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if not host or _ENGINE_HOSTS.search(host):
+        return False
+    if any(host == h or host.endswith("." + h) for h in _NON_VIDEO_HOSTS):
+        return False
+    if parsed.path in ("", "/") and not parsed.query:
+        return False
+    index = _get_ytdlp_index()
+    if not index:
+        return False
+    seen: set[int] = set()
+    for part in host.split(".")[:-1]:
+        clean = part.replace("-", "")
+        if len(clean) < 3:
+            continue
+        for key in (clean, re.sub(r"\d+$", "", clean)):
+            for ie in index.get(key, ()):
+                oid = id(ie)
+                if oid not in seen:
+                    seen.add(oid)
+                    if ie.suitable(url):
+                        return True
+    return False
+
+
 def normalize_video_url(url: str) -> str | None:
-    """Return a canonical video URL for known video hosts, otherwise None."""
+    """Return a canonical video URL for known or yt-dlp-supported video hosts, otherwise None."""
     for pattern in _VIDEO_PATTERNS:
         match = pattern.match(url)
         if match:
             return f"https://www.youtube.com/watch?v={match.group(1)}"
-    return url if _OTHER_VIDEO.match(url) else None
+    if _OTHER_VIDEO.match(url):
+        return url
+    return url if _has_ytdlp_video_extractor(url) else None
 
 
 def clean_result_url(href: str) -> str | None:
@@ -136,8 +219,8 @@ def clean_result_url(href: str) -> str | None:
     return urllib.parse.urldefrag(href)[0]
 
 
-def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS) -> tuple[str, list[str]]:
-    """Return (readable text, embedded video URLs) from rendered HTML."""
+def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS, base_url: str = "") -> tuple[str, list[str]]:
+    """Return (readable text, embedded or linked video URLs) from rendered HTML."""
     soup = BeautifulSoup(html, "html.parser")
     videos: list[str] = []
     for frame in soup.find_all("iframe"):
@@ -145,6 +228,21 @@ def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS) -> tuple[str, list[
         video = normalize_video_url("https:" + src if src.startswith("//") else src)
         if video and video not in videos:
             videos.append(video)
+
+    if len(videos) < 6:
+        for link in soup.find_all("a", href=True):
+            href = str(link.get("href") or "").strip()
+            if not href or href.startswith(("#", "javascript:", "mailto:")):
+                continue
+            resolved = urllib.parse.urljoin(base_url, href) if base_url else ("https:" + href if href.startswith("//") else href)
+            clean = clean_result_url(resolved)
+            if not clean:
+                continue
+            video = normalize_video_url(clean)
+            if video and video not in videos:
+                videos.append(video)
+                if len(videos) >= 6:
+                    break
 
     for tag in soup(["script", "style", "noscript", "header", "footer", "nav", "aside", "svg", "form"]):
         tag.decompose()
@@ -270,7 +368,8 @@ class BrowserSession:
         on_progress: Callable[[int, int], Awaitable[None]] | None = None,
     ) -> list[RawCandidate]:
         """Search every engine and return a small interleaved list of pages and videos."""
-        engines = (list(ENGINES) if max_pages else []) + ([YOUTUBE] if max_videos else [])
+        skip_youtube = self.cfg.safe_search == "off" and bool(_SAFESEARCH_ADULT_PATTERN.search(query))
+        engines = (list(ENGINES) if max_pages else []) + ([YOUTUBE] if (max_videos and not skip_youtube) else [])
         finished = 0
 
         async def _tracked(engine: SearchEngine) -> list[RawCandidate]:
@@ -332,6 +431,8 @@ class BrowserSession:
         url = engine.url.format(q=urllib.parse.quote_plus(query), hl=detect_lang(query).lower())
         if self.cfg.safe_search != "off":
             url += engine.safe_param
+        elif engine.safe_off_param:
+            url += engine.safe_off_param
         try:
             async with self._page_locks[key]:
                 await self.log(f"Ищу в {engine.name} ({_APPS[key][0]})", f"Searching {engine.name} ({_APPS[key][0]})")
@@ -410,7 +511,7 @@ class BrowserSession:
             await self.log(f"Не открылась {cand.source}: {reason}", f"Could not open {cand.source}: {reason}")
             return cand
 
-        text, videos = await asyncio.to_thread(extract_page, html)
+        text, videos = await asyncio.to_thread(extract_page, html, MAX_PAGE_CHARS, cand.url)
         if text:
             plain = re.sub(r"\s+", " ", text.replace("### ", "")).strip()
             cand.snippet = plain if len(plain) <= 580 else plain[:579].rsplit(" ", 1)[0] + "…"

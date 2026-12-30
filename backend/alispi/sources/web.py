@@ -13,6 +13,7 @@ from ddgs import DDGS
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from .browser import normalize_video_url
 
 DDG_REGIONS = {
     "EN": "us-en",
@@ -136,10 +137,18 @@ async def search_web_multilingual(
 
 
 def _ddgs_text_sync(query: str, region: str, safesearch: str, max_results: int) -> list[dict]:
-    try:
-        return list(DDGS().text(query, region=region, safesearch=safesearch, max_results=max_results) or [])
-    except Exception:
-        return []
+    import time
+
+    for attempt in range(2):
+        try:
+            rows = list(DDGS().text(query, region=region, safesearch=safesearch, max_results=max_results) or [])
+            if rows:
+                return rows
+        except Exception:
+            pass
+        if attempt == 0:
+            time.sleep(0.5)
+    return []
 
 
 async def _search_ddgs_web(
@@ -161,16 +170,18 @@ async def _search_ddgs_web(
         if not url.startswith("http") or not title:
             continue
         dom = _domain_of(url)
+        video_url = normalize_video_url(url)
+        is_vid = video_url is not None
         out.append(
             RawCandidate(
-                id="web-" + hashlib.md5(url.encode()).hexdigest()[:8],
-                type="article",
+                id=("vd-" if is_vid else "web-") + hashlib.md5(url.encode()).hexdigest()[:8],
+                type="video" if is_vid else "article",
                 lang=lang,
                 source=dom,
-                url=url,
+                url=video_url or url,
                 title=title,
                 snippet=body or title,
-                meta=f"Web · {dom} · {lang}",
+                meta=f"Video · {dom} · {lang}" if is_vid else f"Web · {dom} · {lang}",
                 wave=wave,
                 extra={"tags": [dom, lang]},
             )

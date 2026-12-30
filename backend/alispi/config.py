@@ -53,6 +53,9 @@ class RuntimeConfig(BaseModel):
     default_languages: list[str] = Field(default_factory=lambda: ["EN", "ZH", "JA", "DE", "KO", "RU"])
     http_timeout: float = 8.0
     safe_search: SafeSearchMode = Field(default_factory=_parse_safe_search)
+    max_video_downloads: int = Field(
+        default_factory=lambda: max(1, min(20, int(os.getenv("MAX_VIDEO_DOWNLOADS", "3") or "3")))
+    )
     export_dir: str = Field(
         default_factory=lambda: os.getenv("ALISPI_EXPORT_DIR", str(Path.home() / "Desktop" / "AliSpi")).strip()
     )

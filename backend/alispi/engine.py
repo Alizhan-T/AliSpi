@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from pathlib import Path
 import time
+import urllib.parse
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -17,7 +19,7 @@ from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCa
 from .relevance import detect_lang, is_relevant, resolve_languages, score
 from .safety import check_query_safety, is_safe_candidate
 from .sources.browser import BrowserSession
-from .sources.fetcher import fetch_page_excerpt
+from .sources.fetcher import fetch_page_excerpt, fetch_page_videos
 from .sources.forums import search_forums
 from .sources.github import enrich_github_readme, search_github
 from .sources.papers import search_papers
@@ -220,9 +222,99 @@ class CrawlEngine:
                     )
                     all_results.extend(wave2_results)
 
+            # 3.5 If video results are scarce in normal mode, extract direct video links from captured web pages
+            if "video" in req.sources and req.deep_crawl:
+                # Gather extra backup candidates so blocked/failing hosts still leave enough downloadable videos
+                pool_target = self.cfg.max_video_downloads + 4
+                existing_videos = sum(r.type == "video" for r in all_results)
+                if existing_videos < pool_target:
+                    extra_vids = await self._extract_videos_from_articles(
+                        client, all_results, needed=pool_target - existing_videos, seen_urls=seen_urls, expanded=expanded
+                    )
+                    if extra_vids:
+                        all_results.extend(
+                            await self._crawl_candidates(
+                                client=client,
+                                translator=translator,
+                                candidates=extra_vids,
+                                req=req,
+                                send=send,
+                            )
+                        )
+
             return await self._finish(
                 translator, req, send, session_id, started, expanded, all_results, waves_completed, followup_query, progress
             )
+
+    async def _extract_videos_from_articles(
+        self,
+        client: httpx.AsyncClient,
+        results: list[CrawlResult],
+        needed: int,
+        seen_urls: set[str],
+        expanded: dict[str, str] | None = None,
+    ) -> list[RawCandidate]:
+        """Follow captured web/listing pages in normal mode to collect query-relevant video links."""
+        targets = [
+            r
+            for r in results
+            if r.type == "article"
+            and not any(skip in r.source.lower() for skip in ("wikipedia.org", "news.google.com", "github.com"))
+        ][:8]
+        if not targets:
+            return []
+
+        query_texts = list((expanded or {}).values())
+        batches = await asyncio.gather(
+            *(fetch_page_videos(client, r.url, limit=max(4, needed), queries=query_texts) for r in targets),
+            return_exceptions=True,
+        )
+        extra_blocked = set(self.cfg.blocked_domains)
+        picked: list[RawCandidate] = []
+        for parent, batch in zip(targets, batches):
+            if not isinstance(batch, list):
+                continue
+            for vurl, vtitle, referer in batch:
+                if vurl in seen_urls:
+                    continue
+                if not is_safe_candidate(
+                    vurl, vtitle, vtitle, extra_blocked_domains=extra_blocked, safe_search=self.cfg.safe_search
+                ):
+                    continue
+                if referer and not is_safe_candidate(
+                    referer, vtitle, vtitle, extra_blocked_domains=extra_blocked, safe_search=self.cfg.safe_search
+                ):
+                    continue
+                seen_urls.add(vurl)
+                host = (urllib.parse.urlparse(referer or vurl).hostname or parent.source).removeprefix("www.")
+                picked.append(
+                    RawCandidate(
+                        id="vd-" + hashlib.md5(vurl.encode()).hexdigest()[:8],
+                        type="video",
+                        lang=parent.original_lang,
+                        source=host,
+                        url=vurl,
+                        title=vtitle,
+                        snippet=vtitle,
+                        meta=f"Video · {host}",
+                        wave=parent.wave,
+                        extra={"channel": host, "tags": [host, parent.original_lang], "referer": referer},
+                    )
+                )
+        if expanded and picked:
+            picked.sort(key=lambda c: score(c, expanded), reverse=True)
+        # Spread across different domains (at most 2 per host first) so one failing site never takes all slots
+        diverse: list[RawCandidate] = []
+        overflow: list[RawCandidate] = []
+        per_host: dict[str, int] = {}
+        for cand in picked:
+            h = cand.source.lower()
+            if per_host.get(h, 0) < 2:
+                per_host[h] = per_host.get(h, 0) + 1
+                diverse.append(cand)
+            else:
+                overflow.append(cand)
+        return (diverse + overflow)[:needed]
 
     async def _run_browser(
         self,
@@ -241,7 +333,7 @@ class CrawlEngine:
 
         queries = {detect_lang(req.query): req.query}
         await send({"event": "queries_expanded", "queries": queries})
-        max_videos = req.max_videos if "video" in req.sources else 0
+        max_videos = max(req.max_videos, self.cfg.max_video_downloads) if "video" in req.sources else 0
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
 
         async with BrowserSession(self.cfg, _log, send) as browser:
@@ -320,6 +412,7 @@ class CrawlEngine:
                     summary=summary,
                     results=all_results,
                     download_videos=req.download_videos,
+                    max_video_downloads=self.cfg.max_video_downloads,
                     on_video=lambda done, total, part: progress.report("video", done, total, part=part),
                 )
                 video_failures = exp["video_failures"]

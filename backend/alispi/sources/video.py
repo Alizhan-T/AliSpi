@@ -13,6 +13,7 @@ from ddgs import DDGS
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from ..safety import _SAFESEARCH_ADULT_PATTERN
 
 YT_LANG_HEADERS = {
     "EN": "en-US,en;q=0.9",
@@ -37,13 +38,34 @@ async def search_youtube(
 ) -> list[RawCandidate]:
     """Search YouTube, global web videos (via ddgs), and Bilibili (ZH) concurrently."""
     en_q = expanded_queries.get("EN") or next(iter(expanded_queries.values()), "")
-    tasks = [
-        _search_youtube_only(client, cfg, expanded_queries, limit=limit, wave=wave),
-        _search_ddgs_videos("EN", en_q, limit=max(2, limit), wave=wave, safe_search=cfg.safe_search),
-    ]
+    skip_yt_family = cfg.safe_search == "off" and any(
+        _SAFESEARCH_ADULT_PATTERN.search(q) for q in expanded_queries.values()
+    )
+    tasks: list = []
+    if not skip_yt_family:
+        tasks.append(_search_youtube_only(client, cfg, expanded_queries, limit=limit, wave=wave))
     if "RU" in expanded_queries and expanded_queries["RU"].lower() != en_q.lower():
-        tasks.append(_search_ddgs_videos("RU", expanded_queries["RU"], limit=2, wave=wave, safe_search=cfg.safe_search))
-    if "ZH" in expanded_queries:
+        tasks.append(
+            _search_ddgs_videos(
+                "RU",
+                expanded_queries["RU"],
+                limit=max(2, limit) if skip_yt_family else 2,
+                wave=wave,
+                safe_search=cfg.safe_search,
+                skip_yt_family=skip_yt_family,
+            )
+        )
+    tasks.append(
+        _search_ddgs_videos(
+            "EN",
+            en_q,
+            limit=max(2, limit),
+            wave=wave,
+            safe_search=cfg.safe_search,
+            skip_yt_family=skip_yt_family,
+        )
+    )
+    if "ZH" in expanded_queries and not skip_yt_family:
         tasks.append(_search_bilibili(client, expanded_queries["ZH"], limit=2, wave=wave))
 
     batches = await asyncio.gather(*tasks, return_exceptions=True)
@@ -69,10 +91,18 @@ async def search_youtube(
 
 
 def _ddgs_videos_sync(query: str, region: str, safesearch: str, max_results: int) -> list[dict]:
-    try:
-        return list(DDGS().videos(query, region=region, safesearch=safesearch, max_results=max_results) or [])
-    except Exception:
-        return []
+    import time
+
+    for attempt in range(2):
+        try:
+            rows = list(DDGS().videos(query, region=region, safesearch=safesearch, max_results=max_results) or [])
+            if rows:
+                return rows
+        except Exception:
+            pass
+        if attempt == 0:
+            time.sleep(0.5)
+    return []
 
 
 async def _search_ddgs_videos(
@@ -81,12 +111,13 @@ async def _search_ddgs_videos(
     limit: int = 3,
     wave: int = 1,
     safe_search: str = "strict",
+    skip_yt_family: bool = False,
 ) -> list[RawCandidate]:
     if not query.strip():
         return []
     ss = "on" if safe_search == "strict" else ("moderate" if safe_search == "moderate" else "off")
     region = "ru-ru" if lang == "RU" else "us-en"
-    rows = await asyncio.to_thread(_ddgs_videos_sync, query, region, ss, limit + 2)
+    rows = await asyncio.to_thread(_ddgs_videos_sync, query, region, ss, limit + (6 if skip_yt_family else 2))
     out: list[RawCandidate] = []
     for row in rows:
         url = (row.get("content") or row.get("url") or "").strip()
@@ -94,6 +125,8 @@ async def _search_ddgs_videos(
         if not url.startswith("http") or not title:
             continue
         dom = urllib.parse.urlparse(url).netloc.lower().removeprefix("www.") or "video"
+        if skip_yt_family and any(h in dom for h in ("youtube.com", "youtu.be", "bilibili.com")):
+            continue
         duration = (row.get("duration") or "Video").strip()
         uploader = (row.get("uploader") or row.get("publisher") or dom).strip()
         desc = (row.get("description") or "").strip()[:320]

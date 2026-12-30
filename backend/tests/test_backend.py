@@ -334,7 +334,7 @@ def test_folder_exporter_creates_organized_pack(tmp_path) -> None:
     assert (out / "SUMMARY.md").exists()
     assert (out / "results.json").exists()
     assert (out / "github" / "clone_all.sh").exists()
-    assert list((out / "videos").glob("*.webloc"))
-    assert list((out / "videos").glob("*.md"))
+    assert list((out / "videos" / "links").glob("*.webloc"))
+    assert list((out / "videos" / "links").glob("*.md"))
 
 
