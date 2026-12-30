@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..enrich import project_state
 from ..models import CrawlResult, TargetLang
-from ..relevance import coverage
+from ..relevance import coverage, in_language
 from . import citations
 
 _HERE = Path(__file__).parent
@@ -170,7 +170,7 @@ _DATE_FIRST = re.compile(r"^(?:[A-Za-z]{3,9}\.? \d{1,2}, \d{4}|\d{1,2} [а-яёa
 # Sentences that make no sense without the one before, tell what the text is about instead of telling it, or only ask
 _NOT_ALONE = re.compile(
     r"^(?:теперь|это[тй]?|эти|та(?:кой|кая|кие|кже)|он[аои]?|но|а|и|однако|поэтому|при этом|кроме|здесь|мы|наш|что такое|как |почему|рассм[ао]тр\w*|обобщен\w*|(?:на|в) (?:рисунк|график|таблиц|диаграмм)\w*|"
-    r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)\w*|the (?:chart|table|figure|graph)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b",
+    r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)\w*|the (?:chart|table|figure|graph)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b|\b(?:we|our|мы|наш\w*)\b",
     re.I,
 )
 _ADVERT = re.compile(r"^(?:смотрите |подпис|watch |subscribe|follow )", re.I)
@@ -194,15 +194,7 @@ def _about(r: CrawlResult) -> str:
     return text
 
 
-def _in_language(text: str, lang: TargetLang) -> bool:
-    letters = re.findall(r"[^\W\d_]", text)
-    cyrillic = sum("а" <= c.lower() <= "я" or c in "ёЁ" for c in letters)
-    if re.search(r"[ўқғҳәңөұүһіїєґ]", text, re.I):
-        return False
-    return bool(letters) and (cyrillic > len(letters) * 0.6 if lang == "ru" else cyrillic < len(letters) * 0.1)
-
-
-def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]:
+def main_points(report: Report, limit: int = 5) -> list[tuple[str, CrawlResult]]:
     """One telling sentence from each of the best sources, never two from one site."""
     queries = [report.query, *report.expanded.values()]
     points: list[tuple[str, CrawlResult]] = []
@@ -218,7 +210,7 @@ def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]
             if (host in sites and kind != "github") or len(points) >= limit:
                 continue
             page = str(r.extra.get("page_text") or "")[:5000]
-            text = page if kind == "article" and page and _in_language(page, report.lang) else _about(r)
+            text = page if kind == "article" and page and in_language(page, report.lang) else _about(r)
             sentences = [
                 re.sub(r"\*\*|__|`|\[\d+\]", "", s).strip(" ·–—-*")
                 for line in text.splitlines() if not line.startswith(("#", "|"))
@@ -227,7 +219,7 @@ def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]
             fitting = [
                 (_value(i, s), s) for i, s in enumerate(sentences)
                 if 50 <= len(s) <= 320 and s.endswith((".", "!", ".)")) and not s.endswith("..") and max(coverage(q, s) for q in queries) > 0 and not _NOISE.search(s) and not _NOT_ALONE.search(s)
-                and (_in_language(s, report.lang) or r.original_snippet == r.translated_snippet and s.isascii())
+                and (in_language(s, report.lang) or r.original_snippet == r.translated_snippet and s.isascii())
             ]
             if fitting:
                 sites.add(host)
@@ -236,7 +228,7 @@ def main_points(report: Report, limit: int = 6) -> list[tuple[str, CrawlResult]]
 
 
 def _untranslated(report: Report) -> bool:
-    return any(len(r.translated_snippet) > 60 and not _in_language(r.translated_snippet, report.lang) for r in report.results)
+    return any(len(r.translated_snippet) > 60 and not in_language(r.translated_snippet, report.lang) for r in report.results)
 
 
 def _host(url: str) -> str:

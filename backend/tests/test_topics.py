@@ -78,11 +78,14 @@ def test_cats_search_uses_ordinary_sites_and_russian_first(monkeypatch) -> None:
         called.append("specialist")
         return []
 
-    async def translate(self, text, target_lang, source_lang="auto"):
+    async def translate_pair(self, title, snippet, _target_lang):
         # The first results answer last, as slow sites do
-        if text.endswith(" 0"):
-            slow_ids.append(text)
+        if title.endswith(" 0"):
+            slow_ids.append(title)
             await asyncio.sleep(0.05)
+        return title, snippet
+
+    async def translate(self, text, target_lang, source_lang="auto"):
         return "kittens" if text == "котики" and target_lang == "EN" else text
 
     monkeypatch.setattr(eng, "search_youtube", videos)
@@ -91,6 +94,7 @@ def test_cats_search_uses_ordinary_sites_and_russian_first(monkeypatch) -> None:
     monkeypatch.setattr(eng, "search_github", forbidden)
     monkeypatch.setattr(eng, "search_papers", forbidden)
     monkeypatch.setattr("alispi.translator.TranslatorSynthesizer.translate_text", translate)
+    monkeypatch.setattr("alispi.translator.TranslatorSynthesizer.translate_pair", translate_pair)
     req = CrawlRequest(query="котики", save_to_folder=False, deep_crawl=False)
     resp = asyncio.run(CrawlEngine(RuntimeConfig()).run(req))
 

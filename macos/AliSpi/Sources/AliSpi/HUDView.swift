@@ -15,6 +15,7 @@ struct HUDView: View {
     @AppStorage("browserMode") private var browserMode: Bool = true
     @AppStorage("browserPages") private var browserPages: Int = 6
     @AppStorage("videoLimit") private var videoLimit: Int = 3
+    @AppStorage("saveCode") private var saveCode: Bool = true
     @AppStorage("allowAdult") private var allowAdult: Bool = false
     @State private var askingAge: Bool = false
     @AppStorage("languageScope") private var languageScope: String = "auto"
@@ -305,6 +306,14 @@ struct HUDView: View {
                     }
                 }
                 Spacer()
+                if !client.lastReportPath.isEmpty {
+                    Button(targetLang == .ru ? "Открыть отчёт" : "Open report") {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: client.lastReportPath))
+                    }
+                    .controlSize(.regular)
+                    .buttonStyle(.borderedProminent)
+                    .tint(green)
+                }
                 if !client.lastExportPath.isEmpty {
                     Button(targetLang == .ru ? "Открыть папку" : "Open folder") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: client.lastExportPath))
@@ -462,6 +471,10 @@ struct HUDView: View {
                     .font(.system(size: 13))
             }
             .disabled(!saveToFolder || !downloadVideos)
+            Toggle(targetLang == .ru ? "Сохранять код найденных проектов (.zip)" : "Save the code of found projects (.zip)", isOn: $saveCode)
+                .font(.system(size: 13))
+                .disabled(!saveToFolder)
+                .help(targetLang == .ru ? "Архив только для чтения: AliSpi ничего не запускает" : "For reading only: AliSpi never runs it")
 
             Divider().opacity(0.25)
 
@@ -902,7 +915,8 @@ struct HUDView: View {
             maxResults: browserMode ? browserPages : 15,
             browserMode: browserMode,
             maxVideos: videoLimit,
-            allowAdult: allowAdult
+            allowAdult: allowAdult,
+            saveCode: saveCode
         )
     }
 

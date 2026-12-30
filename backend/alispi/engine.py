@@ -758,10 +758,7 @@ class CrawlEngine:
                     t_title = enriched.title
                     t_snippet = await translator.translate_text(enriched.snippet, req.target_lang)
                 else:
-                    t_title, t_snippet = await asyncio.gather(
-                        translator.translate_text(enriched.title, req.target_lang),
-                        translator.translate_text(enriched.snippet, req.target_lang),
-                    )
+                    t_title, t_snippet = await translator.translate_pair(enriched.title, enriched.snippet, req.target_lang)
 
                 highlights = extract_highlights(t_snippet or enriched.snippet, max_items=3)
 

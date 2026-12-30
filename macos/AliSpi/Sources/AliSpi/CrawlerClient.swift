@@ -30,6 +30,8 @@ final class CrawlerClient: ObservableObject {
     @Published var lastAskAnswer: AskAnswerPayload? = nil
     @Published var isAsking: Bool = false
     @Published var lastExportPath: String = ""
+    /// The page that shows everything the search found.
+    @Published var lastReportPath: String = ""
     @Published var exportedVideosCount: Int = 0
     @Published var elapsedSeconds: Double = 0
     @Published var logs: [String] = []
@@ -133,7 +135,8 @@ final class CrawlerClient: ObservableObject {
         maxResults: Int = 15,
         browserMode: Bool = false,
         maxVideos: Int = 3,
-        allowAdult: Bool = false
+        allowAdult: Bool = false,
+        saveCode: Bool = true
     ) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -149,6 +152,7 @@ final class CrawlerClient: ObservableObject {
         lastAskAnswer = nil
         activeReading = nil
         lastExportPath = ""
+        lastReportPath = ""
         exportedVideosCount = 0
         elapsedSeconds = 0
         currentWave = 1
@@ -176,7 +180,8 @@ final class CrawlerClient: ObservableObject {
             "download_videos": downloadVideos,
             "browser_mode": browserMode,
             "max_videos": maxVideos,
-            "allow_adult": allowAdult
+            "allow_adult": allowAdult,
+            "save_code": saveCode
         ]
 
         sendJSON(body)
@@ -236,6 +241,7 @@ final class CrawlerClient: ObservableObject {
         summary = ""
         lastAskAnswer = nil
         lastExportPath = ""
+        lastReportPath = ""
         exportedVideosCount = 0
         elapsedSeconds = 0
         logs.removeAll()
@@ -421,6 +427,7 @@ final class CrawlerClient: ObservableObject {
             if let path = dict["export_path"] as? String {
                 lastExportPath = path
             }
+            lastReportPath = dict["report_path"] as? String ?? ""
             if let vc = dict["videos_downloaded"] as? Int {
                 exportedVideosCount = vc
             }

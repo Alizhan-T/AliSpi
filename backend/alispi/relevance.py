@@ -39,6 +39,15 @@ def tidy_title(title: str) -> str:
     return title if len(title) <= 140 else title[:139].rsplit(" ", 1)[0] + "…"
 
 
+def in_language(text: str, lang: str) -> bool:
+    """Whether a text can be shown to a Russian or English reader as it is."""
+    letters = re.findall(r"[^\W\d_]", text)
+    if not letters or re.search(r"[ўқғҳәңөұүһіїєґ]", text, re.I):
+        return False
+    cyrillic = sum("а" <= c.lower() <= "я" or c in "ёЁ" for c in letters)
+    return cyrillic > len(letters) * 0.6 if lang.lower() == "ru" else all(c.isascii() for c in letters) and detect_lang(text) == "EN"
+
+
 def detect_lang(text: str) -> str:
     if re.search(r"[\u3040-\u30ff]", text):
         return "JA"

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- **A report instead of a pile of files:** every search ends with one page, `Open me.html`. It has the main points with a link to where each came from, a search box, filters and a PDF button, and it works offline. The new **Open report** button opens it.
+- **Projects:** stars, licence in plain words, last change, whether the project is alive or abandoned, install commands and the keys it needs. The description and the code are saved next to it; AliSpi never runs that code. Saving code can be turned off in Options.
+- **Papers:** open-access PDFs are saved, with ready reference list entries (GOST, APA, BibTeX).
+- **Articles** are saved as full texts and can be read inside the report.
+- **New folder layout** with plain names: Projects, Articles, Papers, Videos, Data. The `.webloc` files are gone.
+- One page is no longer found twice when its address is written in two ways.
+- Far fewer requests to the translator. If it still refuses, your own language model takes over when you have added a key, and the report says so when some texts stay untranslated.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.9
 
 - **The graph is now the spider's living brain:** finds are scattered in clusters by kind, better matches are larger, and the dots around a find show how much text it brought. The spider walks from one to the next and leaves silk behind, while the view moves closer to what it is reading. Point at a find to call the spider and see what is there.

@@ -106,3 +106,42 @@ def test_finds_are_completed_and_one_broken_site_spoils_nothing(tmp_path):
 def test_one_page_with_two_spellings_is_one_find():
     assert same_page("https://ru.wikipedia.org/wiki/Фото") == same_page("https://ru.wikipedia.org/wiki/%D0%A4%D0%BE%D1%82%D0%BE#x")
     assert same_page("https://www.a.example/x/") == same_page("https://a.example/x") != same_page("https://a.example/x?v=2")
+
+
+def _translator(answer, **cfg):
+    from alispi.translator import TranslatorSynthesizer
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    return TranslatorSynthesizer(RuntimeConfig(**cfg), client)
+
+
+def test_title_and_description_are_translated_in_one_request():
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params["q"])
+        return httpx.Response(200, json=[[["Заголовок\n\n", "Title"], ["Описание.", "Text"]]])
+
+    translator = _translator(answer)
+    assert asyncio.run(translator.translate_pair("Title", "Text here", "ru")) == ("Заголовок", "Описание.")
+    assert asyncio.run(translator.translate_pair("Уже по-русски", "И описание тоже", "ru")) == ("Уже по-русски", "И описание тоже")
+    assert asked == ["Title\n\nText here"]
+
+
+def test_translator_that_refuses_is_left_alone(monkeypatch):
+    calls: list[int] = []
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429)
+
+    async def _no_wait(_seconds: float) -> None: ...
+
+    translator = _translator(answer)
+
+    async def _run() -> list[tuple[str, str]]:
+        return [await translator.translate_pair(f"Title {i}", f"Text {i}", "ru") for i in range(6)]
+
+    monkeypatch.setattr("alispi.translator.asyncio.sleep", _no_wait)
+    assert asyncio.run(_run())[5] == ("Title 5", "Text 5")
+    assert len(calls) == 3

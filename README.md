@@ -30,7 +30,7 @@
 
 ---
 
-**AliSpi** is an open-source local research client for macOS (`SwiftUI` + `AppKit` + async `FastAPI` backend). Enter any query and an articulated matte-black **8-legged IK spider** (or a **Swarm ×3**) hunts across the multilingual web, grows a live **Knowledge Graph**, highlights key passages in a **Live Reader**, translates findings into **Russian or English**, and exports an organized research folder with Markdown notes, `.webloc` shortcuts, and **up to 720p MP4 videos**.
+**AliSpi** is an open-source local research client for macOS (`SwiftUI` + `AppKit` + async `FastAPI` backend). Enter any query and an articulated matte-black **8-legged IK spider** (or a **Swarm ×3**) hunts across the multilingual web, grows a live **Knowledge Graph**, highlights key passages in a **Live Reader**, translates findings into **Russian or English**, and saves a folder with a **one-page report**, full texts, PDFs and **up to 720p MP4 videos**.
 
 Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required — and optionally upgrades with your own keys (**BYOK**: Gemini, OpenAI, OpenRouter, Ollama, GitHub Token, SearXNG, Tavily).
 
@@ -130,22 +130,17 @@ If a preferred browser is not installed, AliSpi falls back to another available 
 Every search automatically exports a clean folder named after your query (default: `~/Desktop/AliSpi/<query>/`, configurable via `ALISPI_EXPORT_DIR`):
 
 ```text
-~/Desktop/AliSpi/photosynthesis articles/
-├── SUMMARY.md              # Cross-lingual synthesis, expanded queries, source index, download status
-├── results.json            # Structured JSON payload of all captured results
-├── articles/
-│   ├── 01_EN_Photosynthesis.md
-│   └── 01_EN_Photosynthesis.webloc
-├── github/
-│   ├── 02_EN_owner_repo.md
-│   ├── 02_EN_owner_repo.webloc
-│   └── clone_all.sh        # Executable batch git clone script (created when repos are found)
-└── videos/
-    ├── Video Title [id].mp4
-    └── links/
-        ├── 03_RU_Video_Title.md
-        └── 03_RU_Video_Title.webloc
+~/Desktop/AliSpi/articles about photosynthesis/
+├── Open me.html            # The report: main points with sources, projects, papers, videos. Works offline
+├── Projects/<name>/        # The project's description and its code as an archive (AliSpi never runs it)
+├── Articles/               # Full texts of articles
+├── Papers/                 # Open-access PDFs, References.txt (APA) and references.bib
+├── Discussions/            # Texts of discussions
+├── Videos/                 # Downloaded MP4s
+└── Data/                   # results.json, Report.md and the report's images
 ```
+
+A folder appears only when there is something to put in it.
 
 ---
 
@@ -183,7 +178,7 @@ All runtime options live inside the top-right **Options** popover (`slider.horiz
 │  2. Parallel Multi-Source Discovery (Normal Mode or Browser Mode)       │
 │  3. Relevance Filtering, Deep Page Extraction & Highlight Snapping      │
 │  4. Optional Wave-2 Deep Research, Synthesis & Session Q&A (/api/ask)   │
-│  5. Research Pack Exporter (Markdown, .webloc, 720p MP4 via yt-dlp)     │
+│  5. Report and folder: full texts, PDFs, code, up to 720p MP4 via yt-dlp│
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
