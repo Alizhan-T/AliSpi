@@ -4,8 +4,9 @@
 (() => {
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const aboutAge = /\b(18|21)\b|\b(18|21)\s*\+|over eighteen|adults? only|of legal age|age.?restricted|совершеннолет|возраст|взрослы/i;
-  const realCheck = /\b(verify (your )?identity|photo id|id card|government id|yoti|veriff|ageid|agego|facial|passport|driver.?s licen[cs]e|identity|credit card|face scan|selfie|captcha|robot)\b|паспорт|удостоверени|документ|селфи|банковск|капч|госуслуг|egov/i;
-  const account = /\b(password|sign in|log ?in|sign up|register|e-?mail)\b|парол|логин|регистрац|почт/i;
+  // No word boundaries here: neighbouring elements often stick together, and refusing too often is the safe mistake
+  const realCheck = /verify (your )?identity|photo id|id card|government id|yoti|veriff|ageid|agego|facial|passport|driver.?s licen[cs]e|identity|credit card|face scan|selfie|captcha|robot|паспорт|удостоверени|документ|селфи|банковск|капч|госуслуг|egov/i;
+  const account = /password|sign in|log ?in|sign up|register|e-?mail|парол|логин|регистрац|почт/i;
   const yes = /^(yes\b.*|enter\b.*|i('| a)m (over |at least )?(18|21)\b.*|i am of legal age.*|(over|at least) (18|21).*|(18|21)\s*\+.*|i('| a)m an adult.*|i agree.*(18|21).*|да\b.*|да[,. ].*|да|мне (уже )?(есть |больше |исполнилось )?(18|21).*|я (старше|совершеннолет).*|старше (18|21).*|войти|вход|подтверждаю.*)$/i;
   const no = /\b(no|not|under|exit|leave|cancel|decline|younger|below|settings)\b|(^|\s)(нет|не|выйти|покинуть|уйти|отмена|младше|меньше|настройки)(\s|$|,)/i;
 
