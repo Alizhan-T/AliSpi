@@ -136,8 +136,7 @@ struct LiveHuntSplitView: View {
             webController.ageGateScript = { UserDefaults.standard.bool(forKey: "allowAdult") ? client.ageGateScript : "" }
             webController.onPageReady = {
                 guard sim.needsAnimation else { return }  // a page the user opened is left as it is
-                aimAtNextBlock()
-                webController.leaveHumanCheck()
+                webController.leaveHumanCheck { aimAtNextBlock() }
             }
             if client.isCrawling {
                 sim.startHuntSession()
@@ -871,6 +870,7 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     var queryStems: [String] = []
     var onWords: (([Foothold]) -> Void)?  // words around the passage being read, for the spider to stand on
     private var wordsScroll: Double = 0
+    private var isHumanCheck = false  // nothing on this page is marked or counted
     var ageGateScript: (() -> String)?  // empty unless the user has confirmed being an adult
     private var ageAnswers: [String: Int] = [:]
 
@@ -1077,8 +1077,10 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     }
 
     /// A site that asks to prove being human has nothing to read: show the saved text instead of "reading" the check.
-    func leaveHumanCheck() {
-        guard let page = webView.url, page.scheme?.hasPrefix("http") == true else { return }
+    /// Calls back when the page has something to read; a saved copy calls back by itself once it is loaded.
+    func leaveHumanCheck(_ readable: @escaping () -> Void) {
+        isHumanCheck = false
+        guard let page = webView.url, page.scheme?.hasPrefix("http") == true else { return readable() }
         let js = """
         (() => {
           const text = (document.title + ' ' + (document.body ? document.body.innerText : '')).slice(0, 1200);
@@ -1088,14 +1090,25 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
         })()
         """
         Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard (try? await self.webView.evaluateJavaScript(js)) as? Bool == true else {
+                if self.webView.url == page { readable() }
+                return
+            }
+            self.isHumanCheck = true
             try? await Task.sleep(nanoseconds: 2_500_000_000)  // some checks let the page through by themselves
-            guard let self, self.webView.url == page,
-                  (try? await self.webView.evaluateJavaScript(js)) as? Bool == true, self.webView.url == page else { return }
-            self.renderCleanPaperFallback()
+            guard self.webView.url == page, self.isHumanCheck else { return }
+            self.isHumanCheck = false
+            if (try? await self.webView.evaluateJavaScript(js)) as? Bool == true {
+                self.renderCleanPaperFallback()
+            } else {
+                readable()
+            }
         }
     }
 
     func measureAndSelectNextBlock(completion: @escaping (CGRect?) -> Void) {
+        guard !isHumanCheck else { return completion(nil) }
         let idx = blockIndex
         blockIndex += 1
         let words = Set(focusText.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 3 })
