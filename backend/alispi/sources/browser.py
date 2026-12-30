@@ -21,7 +21,7 @@ from bs4 import BeautifulSoup
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
-from ..relevance import coverage, detect_lang
+from ..relevance import SHORTS, clip_penalty, coverage, detect_lang
 from ..safety import has_adult_intent, is_safe_candidate
 
 Log = Callable[[str, str], Awaitable[None]]  # (russian, english)
@@ -285,7 +285,7 @@ def extract_page(html: str, max_chars: int = MAX_PAGE_CHARS, base_url: str = "")
     return "\n\n".join(blocks)[:max_chars], videos
 
 
-def _candidate(url: str, title: str, engine: str) -> RawCandidate:
+def _candidate(url: str, title: str, engine: str, duration: str = "") -> RawCandidate:
     host = (urllib.parse.urlparse(url).hostname or "web").removeprefix("www.")
     base: dict[str, Any] = {"lang": detect_lang(title), "source": host, "title": title, "snippet": title}
     digest = hashlib.md5(url.encode()).hexdigest()[:8]
@@ -296,13 +296,25 @@ def _candidate(url: str, title: str, engine: str) -> RawCandidate:
         if yt:
             extra["video_id"] = yt.group(1)
             base["source"] = "youtube.com"
-        return RawCandidate(id=f"bv-{digest}", type="video", url=video, meta=f"{engine} · video", extra=extra, **base)
+        duration = SHORTS if "/shorts/" in url else duration  # the canonical address no longer shows it
+        if duration:
+            extra["duration"] = duration
+        return RawCandidate(
+            id=f"bv-{digest}", type="video", url=video, meta=f"{engine} · {duration or 'video'}", extra=extra, **base
+        )
     repo = _GITHUB_REPO.match(url)
     if repo:
         extra = {"full_name": repo.group(1), "code": f"git clone https://github.com/{repo.group(1)}.git"}
         return RawCandidate(id=f"br-{digest}", type="github", url=url, meta=engine, extra=extra, **base)
     return RawCandidate(id=f"br-{digest}", type="article", url=url, meta=engine, extra={"tags": [engine]}, **base)
 
+
+# [address, title, video length]; the length is the badge on a YouTube thumbnail and is empty elsewhere
+_READ_ROWS = """els => els.slice(0, 25).map(a => {
+    const thumbnail = a.closest('ytd-video-renderer')?.querySelector('ytd-thumbnail');
+    const length = (thumbnail?.innerText || '').match(/\\d+(:\\d\\d){1,2}/);
+    return [a.href, (a.querySelector('h3') || a).innerText, length ? length[0] : ''];
+})"""
 
 _session_lock = asyncio.Lock()
 
@@ -422,7 +434,7 @@ class BrowserSession:
                 if key in merged:
                     merged[key] = (merged[key][0] + points, merged[key][1])
                 else:
-                    merged[key] = (points + 0.5 * coverage(query, cand.title), cand)
+                    merged[key] = (points + 0.5 * coverage(query, cand.title) - clip_penalty(cand, [query]), cand)
         ranked = [cand for _, cand in sorted(merged.values(), key=lambda pair: pair[0], reverse=True)]
 
         out: list[RawCandidate] = []
@@ -468,7 +480,7 @@ class BrowserSession:
                         return []
                     rows = await page.eval_on_selector_all(
                         engine.link_selector,
-                        "els => els.slice(0, 25).map(a => [a.href, (a.querySelector('h3') || a).innerText])",
+                        _READ_ROWS,
                     )
                 finally:
                     await page.close()
@@ -478,11 +490,11 @@ class BrowserSession:
             return []
 
         out: list[RawCandidate] = []
-        for href, raw_title in rows:
+        for href, raw_title, duration in rows:
             clean = clean_result_url(href)
             title = re.sub(r"\s+", " ", raw_title or "").strip()
             if clean and title:
-                cand = _candidate(clean, title, engine.name)
+                cand = _candidate(clean, title, engine.name, duration)
                 self._origin.setdefault(cand.id, key)
                 out.append(cand)
         return out

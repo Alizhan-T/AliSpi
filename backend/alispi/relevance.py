@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 from .models import RawCandidate
 
 AUTO_LANGUAGE = "AUTO"
+
+SHORTS = "Shorts"  # shown instead of a duration when only the format is known
+CLIP_PENALTY = 0.3
+_WANTS_CLIPS = re.compile(r"\bshorts\b|\bshort (?:video|clip)|\breels?\b|tik.?tok|шортс|коротк|рилс|тик.?ток", re.I)
 
 _FILLER = frozenset({
     "the", "and", "for", "with", "how", "what", "about", "from", "best", "near", "are",
@@ -75,12 +80,33 @@ def coverage(query: str, text: str) -> float:
     return sum(any(w.startswith(s) for w in words) for s in stems) / len(stems)
 
 
+def is_short_clip(cand: RawCandidate) -> bool:
+    """Shorts and videos under a minute. A video of unknown length is not a clip."""
+    if cand.type != "video":
+        return False
+    length = str(cand.extra.get("duration") or "")
+    if length == SHORTS or "/shorts/" in cand.url:
+        return True
+    if not re.fullmatch(r"\d+(?::\d{1,2}){1,2}", length):
+        return False
+    seconds = 0
+    for part in length.split(":"):
+        seconds = seconds * 60 + int(part)
+    return 0 < seconds < 60
+
+
+def clip_penalty(cand: RawCandidate, queries: Iterable[str]) -> float:
+    """Full videos go before short clips, unless the user asks for clips. A much better match still wins."""
+    return CLIP_PENALTY if is_short_clip(cand) and not any(_WANTS_CLIPS.search(q) for q in queries) else 0.0
+
+
 def score(cand: RawCandidate, queries: dict[str, str]) -> float:
     """Best match against any language version of the query; words in the title count more."""
-    return max(
+    match = max(
         (0.6 * coverage(q, cand.title) + 0.4 * coverage(q, f"{cand.title} {cand.snippet}") for q in queries.values()),
         default=1.0,
     )
+    return match - clip_penalty(cand, queries.values())
 
 
 def is_relevant(cand: RawCandidate, queries: dict[str, str], allowed_langs: set[str]) -> bool:

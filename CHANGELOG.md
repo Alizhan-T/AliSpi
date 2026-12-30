@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3
+
+- **Full videos first:** Shorts and videos under a minute now rank below full-length ones, in both normal and Browser Mode. Ask for "shorts" or «короткие видео» and they come first as before.
+- **Shortcuts work in the app:** ⌘K shows or hides the window, ⌘O toggles the spider, ⌘R stops the search. Before, they worked only with the menu bar menu open. They are also listed in the new «Паук» menu.
+- The search field is ready to type right after launch, and the blue outline around the first button is gone.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.3.2
 
 - **Choose how many videos to download:** from 1 to 20 in Options. AliSpi downloads exactly that many and replaces a failed video with the next match.

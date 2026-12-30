@@ -5,7 +5,7 @@ import asyncio
 from alispi.config import RuntimeConfig
 from alispi.engine import CrawlEngine
 from alispi.models import CrawlRequest, RawCandidate
-from alispi.relevance import coverage, is_relevant, resolve_languages
+from alispi.relevance import coverage, is_relevant, is_short_clip, resolve_languages, score
 from alispi.sources.github import _simplified_queries
 
 
@@ -52,3 +52,20 @@ def test_russian_cats_do_not_bring_japanese_ones(monkeypatch) -> None:
     resp = asyncio.run(CrawlEngine(RuntimeConfig()).run(req))
     assert list(seen["queries"]) == ["RU", "EN"]
     assert sorted(r.original_title for r in resp.results) == ["Cats being cats", "Смешные котики 2026"]
+
+
+def _video(title: str, duration: str, url: str = "https://x.kz/v") -> RawCandidate:
+    return RawCandidate(id=title + duration, type="video", lang="RU", source="x", url=url, title=title, extra={"duration": duration})
+
+
+def test_full_videos_go_before_short_clips() -> None:
+    assert [is_short_clip(_video("a", d)) for d in ("0:44", "00:00:29", "Shorts")] == [True] * 3
+    assert [is_short_clip(_video("a", d)) for d in ("1:00", "12:05", "1:02:33", "Video", "", "0:00")] == [False] * 6
+    assert is_short_clip(_video("a", "", "https://youtube.com/shorts/dQw4w9WgXcQ"))
+
+    clip, full, weak = _video("Крипта прогноз", "0:44"), _video("Крипта прогноз", "12:05"), _video("Прогноз погоды", "12:05")
+    query = {"RU": "крипта прогноз"}
+    assert score(full, query) > score(clip, query)
+    assert score(clip, {"RU": "крипта прогноз shorts"}) == score(full, {"RU": "крипта прогноз shorts"})
+    assert score(clip, {"RU": "крипта прогноз биткоин"}) < score(full, {"RU": "крипта прогноз биткоин"})
+    assert score(clip, query) > score(weak, query)  # a much better match still wins

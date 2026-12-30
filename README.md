@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Alizhan-T/AliSpi?color=e6264a&label=Release)](https://github.com/Alizhan-T/AliSpi/releases)
 [![Platform](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-11131a?logo=apple&logoColor=white)](https://github.com/Alizhan-T/AliSpi/releases)
-[![Stack](https://img.shields.io/badge/SwiftUI%20%2B%20FastAPI-0.3.2-1f6feb)](#architecture)
+[![Stack](https://img.shields.io/badge/Stack-SwiftUI%20%2B%20FastAPI-1f6feb)](#architecture)
 [![Zero-Key](https://img.shields.io/badge/Zero--Key%20Mode-Free%20Out%20of%20the%20Box-30d158)](#configuration--byok)
 [![License](https://img.shields.io/badge/License-MIT-6e7681)](LICENSE)
 
@@ -52,14 +52,14 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 | Knowledge Graph & Live Reader | Translated List View & Filters |
 | :---: | :---: |
 | <img src="docs/media/graph-and-reader.png" alt="AliSpi Knowledge Graph and Live Reader" width="460" /> | <img src="docs/media/list-view.png" alt="AliSpi List View with Spider Overlay" width="460" /> |
-| **Silk Tension Launch Intro (120fps)** | **Options Popover (1–20 MP4, Swarm ×3, Browser Mode)** |
+| **Silk Tension Launch Intro** | **Options Popover (1–20 MP4, Swarm ×3, Browser Mode)** |
 | <img src="docs/media/launch-intro.png" alt="AliSpi Silk Tension Launch Intro" width="460" /> | <img src="docs/media/options-popover.png" alt="AliSpi Options Popover" width="460" /> |
 
 ---
 
 ## Download & Install
 
-1. Download **`AliSpi-v0.3.2-macOS-arm64.dmg`** (and optional `SHA256SUMS.txt`) from [**GitHub Releases**](https://github.com/Alizhan-T/AliSpi/releases).
+1. Download **`AliSpi-v*-macOS-arm64.dmg`** (and optional `SHA256SUMS.txt`) from the [**latest release**](https://github.com/Alizhan-T/AliSpi/releases/latest).
 2. Drag **`AliSpi.app`** into **Applications** and open it.
 3. Because the build is not notarized by Apple, macOS will block the first launch — allow it via:
    **System Settings → Privacy & Security → Open Anyway**.
@@ -73,7 +73,7 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 
 ### Native macOS Workspace & Spider Engine
 - **Native macOS Window (`Graph | List | Mini`):** Standard resizable macOS window with close, minimize, and full-screen controls, remembered window geometry, and Dock reopen. Closing the window keeps AliSpi in the Dock.
-- **Silk Tension Launch Intro:** Native 120fps startup animation where a 3-segment foot-planted spider sprints across suspended silver silk strands before unveiling the workspace (click to skip).
+- **Silk Tension Launch Intro:** Native startup animation where a 3-segment foot-planted spider sprints across suspended silver silk strands before unveiling the workspace, at up to 120fps on ProMotion displays (click to skip).
 - **Shadow Recluse Desktop Overlay:** Click-through (`ignoresMouseEvents = true`) 8-legged IK spider(s) crawling across real desktop windows with speed control (`1× / 2× / 4×`), **1 Spider / Swarm ×3**, cursor-following while idle, and continuous active roaming until every result and video finishes.
 - **Knowledge Graph + Live Reader:**
   - **Left pane (`KnowledgeGraphView`):** Real-time constellation graph connecting `Query → Active Languages → Wave 1 / Wave 2 Sources` with live activity telemetry.
@@ -157,6 +157,8 @@ Every search automatically exports a clean folder named after your query (defaul
 | `⌘R` | Cancel active crawl and recall spider to portal |
 | `⌘Q` | Quit AliSpi (also cleanly stops the local backend) |
 
+The shortcuts work while AliSpi is the active app. The same actions are always available from the spider icon in the menu bar.
+
 All runtime options live inside the top-right **Options** popover (`slider.horizontal.3`): interface language (`Русский / English`), Browser Mode (`3 / 6 / 10` pages), search language scope (`Mine / 6 / 10`), Deep Research (`2 waves`), Swarm `×3`, spider speed (`1× / 2× / 4×`), cursor following, auto-save & MP4 download stepper (`1–20`), and age-gated **Adult content (18+)**.
 
 ---
@@ -167,7 +169,7 @@ All runtime options live inside the top-right **Options** popover (`slider.horiz
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  macOS Native App (SwiftUI + AppKit, macOS 14+)                         │
 │  • Standard Window: Spotlight Search, Knowledge Graph, Live Reader, Ask │
-│  • Silk Tension Launch Intro (120fps Canvas)                            │
+│  • Silk Tension Launch Intro (Canvas)                                   │
 │  • Click-Through Full-Screen IK Spider Overlay                          │
 │  • BackendLauncher: manages bundled Python 3.12 + Keychain API keys     │
 └──────────────────────────────────▲──────────────────────────────────────┘

@@ -88,6 +88,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
+        // Spider Menu: the menu bar icon has the same items, but its shortcuts work only while that menu is open
+        let spiderMenuItem = NSMenuItem()
+        let spiderMenu = NSMenu(title: "Паук")
+        spiderItems().forEach(spiderMenu.addItem)
+        spiderMenuItem.submenu = spiderMenu
+        mainMenu.addItem(spiderMenuItem)
+
         // Window Menu
         let windowMenuItem = NSMenuItem()
         let windowMenu = NSMenu(title: "Окно")
@@ -233,16 +240,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Показать / скрыть AliSpi", action: #selector(toggleHUD), keyEquivalent: "k"))
-        menu.addItem(NSMenuItem(title: "Вкл / выкл паука поверх экрана", action: #selector(toggleOverlay), keyEquivalent: "o"))
-        menu.addItem(NSMenuItem(title: "Вернуть паука в портал", action: #selector(recallSpider), keyEquivalent: "r"))
+        spiderItems().forEach(menu.addItem)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Выход из AliSpi", action: #selector(quitApp), keyEquivalent: "q"))
-
-        for item in menu.items where item.action != nil {
-            item.target = self
-        }
+        let quit = NSMenuItem(title: "Выход из AliSpi", action: #selector(quitApp), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
         statusItem.menu = menu
+    }
+
+    private func spiderItems() -> [NSMenuItem] {
+        let items = [
+            NSMenuItem(title: "Показать / скрыть AliSpi", action: #selector(toggleHUD), keyEquivalent: "k"),
+            NSMenuItem(title: "Вкл / выкл паука поверх экрана", action: #selector(toggleOverlay), keyEquivalent: "o"),
+            NSMenuItem(title: "Остановить поиск и вернуть паука", action: #selector(recallSpider), keyEquivalent: "r"),
+        ]
+        items.forEach { $0.target = self }
+        return items
     }
 
     private func syncWindowFrameToSpiderEngine() {

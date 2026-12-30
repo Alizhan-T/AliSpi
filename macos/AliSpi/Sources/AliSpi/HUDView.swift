@@ -28,6 +28,7 @@ struct HUDView: View {
     @State private var expandedOrigIds: Set<String> = []
     @State private var copiedId: String? = nil
     @State private var showLaunchIntro: Bool = true
+    @FocusState private var searchFocused: Bool
 
     @State private var modeBeforeBrowserSearch: HUDViewMode? = nil
 
@@ -120,10 +121,12 @@ struct HUDView: View {
             if showLaunchIntro {
                 LaunchIntroOverlay {
                     showLaunchIntro = false
+                    searchFocused = true
                 }
                 .ignoresSafeArea()
             }
         }
+        .defaultFocus($searchFocused, true)  // ready to type; otherwise macOS outlines the first button
         .onChange(of: viewMode) { _, mode in onCompactChange(mode == .compact) }
         .onChange(of: client.browsersOpen) { _, open in
             if !open { restoreModeAfterBrowserSearch() }
@@ -466,6 +469,7 @@ struct HUDView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 15.5))
                     .foregroundStyle(.white)
+                    .focused($searchFocused)
                     .onSubmit { launchSearch() }
 
                     if !query.isEmpty {

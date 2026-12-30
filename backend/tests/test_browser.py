@@ -152,3 +152,30 @@ def test_video_failures_are_reported(monkeypatch, tmp_path) -> None:
     assert [s[2] for s in steps] == sorted(s[2] for s in steps)
     assert exporter._progress_fraction("ALISPI_PROGRESS 50 NA 200.0") == 0.25
     assert exporter._progress_fraction("ALISPI_PROGRESS 50 NA NA") is None
+
+
+@pytest.mark.skipif(not br.find_browsers(), reason="no supported browser installed")
+def test_youtube_results_carry_their_length() -> None:
+    from playwright.async_api import async_playwright
+
+    def row(path: str, badge: str, title: str) -> str:
+        return (
+            f"<ytd-video-renderer><ytd-thumbnail><a href='https://www.youtube.com{path}'><span>{badge}</span></a></ytd-thumbnail>"
+            f"<a id=video-title href='https://www.youtube.com{path}'>{title}</a></ytd-video-renderer>"
+        )
+
+    page_html = (
+        row("/watch?v=aaaaaaaaaaa", "12:05", "Хлеб за 0:30") + row("/shorts/bbbbbbbbbbb", "SHORTS", "Хлеб")
+        + row("/watch?v=ccccccccccc", "0:44", "Хлеб") + row("/watch?v=ddddddddddd", "", "Хлеб")
+    )
+
+    async def rows() -> list[list[str]]:
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(executable_path=next(iter(br.find_browsers().values())), headless=True)
+            page = await browser.new_page()
+            await page.set_content(page_html)
+            return await page.eval_on_selector_all(br.YOUTUBE.link_selector, br._READ_ROWS)
+
+    found = [br._candidate(href, title, "YouTube", length) for href, title, length in asyncio.run(rows())]
+    assert [c.extra.get("duration") for c in found] == ["12:05", "Shorts", "0:44", None]
+    assert [c.meta for c in found] == ["YouTube · 12:05", "YouTube · Shorts", "YouTube · 0:44", "YouTube · video"]
