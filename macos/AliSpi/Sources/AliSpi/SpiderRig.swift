@@ -83,6 +83,8 @@ struct PredSpiderRig {
 
     /// Words under the spider. Empty where there is no text: then feet go where they are comfortable.
     private(set) var footholds: [Foothold] = []
+    /// Words the feet have just left; their frames fade away behind the spider
+    private(set) var trail: [(word: Foothold, age: CGFloat)] = []
 
     init(pos: CGPoint, heading: CGFloat, scale: CGFloat) {
         self.pos = pos
@@ -119,6 +121,7 @@ struct PredSpiderRig {
     /// New words, or the same ones after the page has moved: the feet let go of the old places.
     mutating func setFootholds(_ words: [Foothold]) {
         footholds = words
+        trail.removeAll()
         for i in legs.indices { legs[i].hold = nil }
     }
 
@@ -126,16 +129,16 @@ struct PredSpiderRig {
     private func word(for i: Int, near p: CGPoint) -> (index: Int, point: CGPoint)? {
         let bone = legs[i].bone
         let hip = Self.l2w(pos, heading, bone.hipFwd * scale, bone.hipSide * scale)
-        let reach = (bone.l1 + bone.l2) * scale * 0.90
+        let reach = (bone.l1 + bone.l2) * scale * 0.95
         let taken = Set(legs.indices.filter { $0 != i }.compactMap { legs[$0].hold })
         var best: (index: Int, point: CGPoint)?
-        var bestCost: CGFloat = 26 * scale
+        var bestCost: CGFloat = 34 * scale
         for (k, hold) in footholds.enumerated() where !taken.contains(k) {
             let r = hold.rect
             guard abs(r.midY - p.y) < 44 * scale else { continue }
             let inset = min(6, r.width * 0.3)
             let q = CGPoint(x: max(r.minX + inset, min(r.maxX - inset, p.x)), y: r.midY)
-            let cost = hypot(q.x - p.x, q.y - p.y) * (hold.wanted ? 0.6 : 1)
+            let cost = hypot(q.x - p.x, q.y - p.y) * (hold.wanted ? 0.45 : 1)
             if cost < bestCost, hypot(q.x - hip.x, q.y - hip.y) < reach { bestCost = cost; best = (k, q) }
         }
         return best
@@ -168,8 +171,10 @@ struct PredSpiderRig {
         while dh < -.pi { dh += .pi * 2 }
         heading += dh * min(1, dt * 14)
 
-        let stepDur = max(0.044, min(0.094, 0.086 - spd * 0.00004))
-        let thresh = 17 * scale
+        trail = trail.compactMap { $0.age + dt < 0.45 ? ($0.word, $0.age + dt) : nil }
+        // Over text the feet are placed with care
+        let stepDur: CGFloat = footholds.isEmpty ? max(0.044, min(0.094, 0.086 - spd * 0.00004)) : 0.075
+        let thresh = (footholds.isEmpty ? 17 : 21) * scale
         var grpBusy = [false, false]
         for l in legs where l.stepping { grpBusy[l.bone.group] = true }
 
@@ -207,7 +212,8 @@ struct PredSpiderRig {
                     legs[i].stepT = 0
                     legs[i].start = legs[i].pos
                     let ahead = CGPoint(x: ideal.x + leadX, y: ideal.y + leadY)
-                    let found = word(for: i, near: ahead)
+                    if let k = legs[i].hold, footholds.indices.contains(k) { trail.append((footholds[k], 0)) }
+                    let found = word(for: i, near: ahead) ?? word(for: i, near: ideal)
                     legs[i].hold = found?.index
                     legs[i].heldFor = 0
                     legs[i].target = found?.point ?? ahead
@@ -242,14 +248,16 @@ extension PredSpiderRig {
 
     /// Frames around the words the spider stands on: red for words from the query.
     func drawWords(context: inout GraphicsContext, style: SpiderStyle, onLight: Bool) {
+        func frame(_ word: Foothold, _ show: Double) {
+            let shape = Path(roundedRect: word.rect.insetBy(dx: -3, dy: -1.5), cornerRadius: 3)
+            if word.wanted { context.fill(shape, with: .color(style.accent.opacity(0.16 * show))) }
+            let color = word.wanted ? style.accent : style.line(onLight: onLight).opacity(0.8)
+            context.stroke(shape, with: .color(color.opacity(show)), lineWidth: word.wanted ? 1.5 : 1.1)
+        }
+        for old in trail { frame(old.word, 0.7 * Double(1 - old.age / 0.45)) }
         for leg in legs where !leg.stepping {
             guard let k = leg.hold, footholds.indices.contains(k) else { continue }
-            let word = footholds[k]
-            let show = Double(min(1, leg.heldFor / 0.10))
-            let color = word.wanted ? style.accent : style.line(onLight: onLight).opacity(0.62)
-            let frame = Path(roundedRect: word.rect.insetBy(dx: -3, dy: -1.5), cornerRadius: 3)
-            if word.wanted { context.fill(frame, with: .color(style.accent.opacity(0.14 * show))) }
-            context.stroke(frame, with: .color(color.opacity(show)), lineWidth: word.wanted ? 1.4 : 1)
+            frame(footholds[k], Double(min(1, 0.4 + leg.heldFor / 0.08)))
         }
     }
 }

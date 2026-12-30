@@ -133,7 +133,11 @@ struct LiveHuntSplitView: View {
         .onAppear {
             queuedResultIds = Set(client.results.map(\.id))  // already collected: do not throw them again
             webController.ageGateScript = { UserDefaults.standard.bool(forKey: "allowAdult") ? client.ageGateScript : "" }
-            webController.onPageReady = { if sim.needsAnimation { aimAtNextBlock() } }
+            webController.onPageReady = {
+                guard sim.needsAnimation else { return }  // a page the user opened is left as it is
+                aimAtNextBlock()
+                webController.leaveHumanCheck()
+            }
             if client.isCrawling {
                 sim.startHuntSession()
                 startAutoTabWatcher()
@@ -1070,6 +1074,25 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    /// A site that asks to prove being human has nothing to read: show the saved text instead of "reading" the check.
+    func leaveHumanCheck() {
+        guard let page = webView.url, page.scheme?.hasPrefix("http") == true else { return }
+        let js = """
+        (() => {
+          const text = (document.title + ' ' + (document.body ? document.body.innerText : '')).slice(0, 1200);
+          if (text.length > 1000) return false;
+          return !!document.querySelector('#challenge-form, #challenge-stage, .cf-turnstile, iframe[src*="challenges.cloudflare"], iframe[src*="captcha"]')
+            || /just a moment|security verification|verify(ing)? you are (a )?human|checking your browser|are you a robot|вы не робот|проверка безопасности/i.test(text);
+        })()
+        """
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)  // some checks let the page through by themselves
+            guard let self, self.webView.url == page,
+                  (try? await self.webView.evaluateJavaScript(js)) as? Bool == true, self.webView.url == page else { return }
+            self.renderCleanPaperFallback()
+        }
+    }
+
     func measureAndSelectNextBlock(completion: @escaping (CGRect?) -> Void) {
         let idx = blockIndex
         blockIndex += 1
@@ -1303,6 +1326,16 @@ private final class PredatoryHuntSimulation: ObservableObject {
         newWords = words
     }
 
+    /// Where the spider stops, it throws threads to the nearest words from the query.
+    private func castThreads() {
+        let near = scout.footholds.indices
+            .filter { scout.footholds[$0].wanted }
+            .map { ($0, hypot(scout.footholds[$0].rect.midX - scout.pos.x, scout.footholds[$0].rect.midY - scout.pos.y)) }
+            .filter { $0.1 < 260 }
+            .sorted { $0.1 < $1.1 }
+        threads = near.prefix(4).map(\.0)
+    }
+
     func startHuntSession() {
         pendingCards.removeAll()
         flightPayload = nil
@@ -1449,6 +1482,7 @@ private final class PredatoryHuntSimulation: ObservableObject {
             if d < 16 {
                 phase = .pause
                 phaseT = 0
+                castThreads()
                 lastHighlightPct = -1
             }
 
@@ -1457,7 +1491,7 @@ private final class PredatoryHuntSimulation: ObservableObject {
             let nextWp = waypoints[min(wpIdx + 1, waypoints.count - 1)]
             scout.moveTo(curWp.x, curWp.y, maxSpeed: 160, dt: dt, sec: sec, lookAt: nextWp)
             phaseT += dt
-            if phaseT >= 0.16 {
+            if phaseT >= (scout.footholds.isEmpty ? 0.16 : 0.34) {
                 phase = .roamBlock
                 phaseT = 0
                 if wpIdx == 0 && waypoints.count > 1 { wpIdx = 1 }
@@ -1467,7 +1501,7 @@ private final class PredatoryHuntSimulation: ObservableObject {
             scout.probe = 0.65
             let target = waypoints[min(wpIdx, waypoints.count - 1)]
             // Reading takes time: slower over text than over empty ground
-            let d = scout.moveTo(target.x, target.y, maxSpeed: scout.footholds.isEmpty ? 560 : 330, dt: dt, sec: sec)
+            let d = scout.moveTo(target.x, target.y, maxSpeed: scout.footholds.isEmpty ? 560 : 230, dt: dt, sec: sec)
             let prog = min(1, max(0.15, (CGFloat(wpIdx) + (1 - min(1, d / 260))) / CGFloat(max(1, waypoints.count))))
             let pct = Int(prog * 100)
             if pct - lastHighlightPct >= 14 {
@@ -1477,6 +1511,7 @@ private final class PredatoryHuntSimulation: ObservableObject {
             if d < 16 {
                 if wpIdx + 1 < waypoints.count {
                     wpIdx += 1
+                    castThreads()
                     phase = .pause
                     phaseT = 0
                 } else {
