@@ -207,7 +207,7 @@ struct PredSpiderRig {
 
 /// The one place that draws the slender predatory spider inside the window.
 enum SpiderRenderer {
-    static func draw(context: inout GraphicsContext, spider: PredSpiderRig, sec: Double, onLightSurface: Bool, style: SpiderStyle) {
+    static func draw(context: inout GraphicsContext, spider: PredSpiderRig, sec: Double, onLightSurface: Bool, style: SpiderStyle, lift: Double = 0) {
         let sc = spider.scale * (1 + spider.z * 0.16)
         let px = spider.pos.x
         let py = spider.pos.y
@@ -272,8 +272,12 @@ enum SpiderRenderer {
 
         // 2. 8 Razor-slender predatory articulated legs
         let rimAlpha: Double = onLightSurface ? 0.24 : 0.62
-        let legMain = style.tinted(onLightSurface ? (0.047, 0.055, 0.078) : (0.078, 0.098, 0.141), by: 0.55)
-        let legSub = style.tinted(onLightSurface ? (0.031, 0.039, 0.059) : (0.063, 0.078, 0.118), by: 0.48)
+        // `lift` makes a dark spider stand out on a dark background
+        func lifted(_ c: (Double, Double, Double)) -> (Double, Double, Double) {
+            (c.0 + (0.62 - c.0) * lift, c.1 + (0.68 - c.1) * lift, c.2 + (0.80 - c.2) * lift)
+        }
+        let legMain = style.tinted(lifted(onLightSurface ? (0.047, 0.055, 0.078) : (0.078, 0.098, 0.141)), by: 0.55)
+        let legSub = style.tinted(lifted(onLightSurface ? (0.031, 0.039, 0.059) : (0.063, 0.078, 0.118)), by: 0.48)
         let rimColor = style.tinted((0.87, 0.91, 0.98), by: 0.55)
 
         for g in geoms {

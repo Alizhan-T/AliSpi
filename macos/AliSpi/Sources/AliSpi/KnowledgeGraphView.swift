@@ -72,7 +72,7 @@ struct KnowledgeGraphView: View {
                 .background(Color.white.opacity(0.03))
             }
         }
-        .background(Color.black.opacity(0.30))
+        .background(Color(red: 0.035, green: 0.042, blue: 0.075).opacity(0.85))
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -181,7 +181,7 @@ private final class BrainSimulation: ObservableObject {
     private var showsLabels = true
     private var crawling = false
 
-    private var spider = PredSpiderRig(pos: .zero, heading: 0, scale: 0.62)
+    private var spider = PredSpiderRig(pos: .zero, heading: 0, scale: 0.86)
     private var goalId: String?
     private var calledId: String?
     private var focusedId: String?
@@ -291,7 +291,7 @@ private final class BrainSimulation: ObservableObject {
             Fact(
                 angle: random.next(in: 0...(2 * .pi)),
                 distance: random.next(in: 14...32),
-                size: random.next(in: 0.8...2.1),
+                size: random.next(in: 1.0...2.5),
                 phase: random.next(in: 0...(2 * .pi))
             )
         }
@@ -305,36 +305,37 @@ private final class BrainSimulation: ObservableObject {
         var kinds: [SourceType] = []
         for node in nodes where !kinds.contains(node.type) { kinds.append(node.type) }
         let places: [[(CGFloat, CGFloat)]] = [
-            [(0.42, 0.50)],
-            [(0.24, 0.32), (0.66, 0.68)],
-            [(0.20, 0.26), (0.72, 0.36), (0.36, 0.78)],
-            [(0.16, 0.24), (0.66, 0.20), (0.78, 0.72), (0.28, 0.78)],
-            [(0.14, 0.24), (0.58, 0.16), (0.82, 0.54), (0.48, 0.84), (0.12, 0.76)],
+            [(0.48, 0.50)],
+            [(0.30, 0.28), (0.74, 0.80)],
+            [(0.20, 0.22), (0.84, 0.36), (0.36, 0.86)],
+            [(0.12, 0.20), (0.78, 0.14), (0.90, 0.78), (0.24, 0.86)],
+            [(0.10, 0.18), (0.60, 0.08), (0.96, 0.48), (0.58, 0.92), (0.08, 0.84)],
         ]
-        let area = CGRect(x: size.width * 0.36, y: 26, width: max(80, size.width * 0.64 - 100), height: max(60, size.height - 52))
+        let area = CGRect(x: size.width * 0.33, y: 34, width: max(80, size.width * 0.67 - 112), height: max(60, size.height - 54))
         showsLabels = area.width * area.height / CGFloat(nodes.count) > Self.minLabelArea
-        let reach = min(area.width, area.height) * (kinds.count == 1 ? 0.42 : 0.24)
+        let reach = CGSize(width: area.width * (kinds.count == 1 ? 0.48 : 0.34), height: area.height * (kinds.count == 1 ? 0.46 : 0.26))
 
         var points: [CGPoint] = nodes.map { node in
             var random = SeededRandom(text: node.id)
             let kind = kinds.firstIndex(of: node.type) ?? 0
             let (u, v) = places[min(kinds.count, places.count) - 1][min(kind, places.count - 1)]
             let angle = random.next(in: 0...(2 * .pi))
-            let distance = reach * sqrt(random.next())
+            let distance = sqrt(random.next())
             return CGPoint(
-                x: area.minX + area.width * u + cos(angle) * distance * 1.35,
-                y: area.minY + area.height * v + sin(angle) * distance
+                x: area.minX + area.width * u + cos(angle) * distance * reach.width,
+                y: area.minY + area.height * v + sin(angle) * distance * reach.height
             )
         }
-        let gapX: CGFloat = showsLabels ? 112 : 30
-        let gapY: CGFloat = showsLabels ? 25 : 24
-        for _ in 0..<120 {
+        let gap = showsLabels ? CGSize(width: 134, height: 27) : CGSize(width: 32, height: 26)
+        let kindGap = showsLabels ? CGSize(width: 150, height: 52) : CGSize(width: 50, height: 46)  // room for the name of the cluster
+        for _ in 0..<160 {
             for i in points.indices {
                 for j in points.indices where j > i {
                     var dx = points[j].x - points[i].x
                     let dy = points[j].y - points[i].y
                     if abs(dx) < 0.01 && abs(dy) < 0.01 { dx = 0.5 }
-                    let apart = sqrt((dx / gapX) * (dx / gapX) + (dy / gapY) * (dy / gapY))
+                    let need = nodes[i].type == nodes[j].type ? gap : kindGap
+                    let apart = sqrt((dx / need.width) * (dx / need.width) + (dy / need.height) * (dy / need.height))
                     guard apart < 1 else { continue }
                     let push = (1 - apart) * 0.5 / max(0.05, apart)
                     points[i].x -= dx * push * 0.5
@@ -482,8 +483,8 @@ private final class BrainSimulation: ObservableObject {
             var strand = Path()
             strand.move(to: core)
             strand.addCurve(to: p, control1: CGPoint(x: core.x + (p.x - core.x) * 0.45, y: core.y), control2: CGPoint(x: core.x + (p.x - core.x) * 0.6, y: p.y))
-            let strength = isLit ? 0.95 : (node.captured ? 0.26 : 0.12) * calm
-            context.stroke(strand, with: .color(color(node.type).opacity(strength * Double(node.appear))), lineWidth: isLit ? 1.7 : 0.8)
+            let strength = isLit ? 0.95 : (node.captured ? 0.42 : 0.16) * calm
+            context.stroke(strand, with: .color(color(node.type).opacity(strength * Double(node.appear))), lineWidth: isLit ? 2 : 0.95)
         }
 
         // A web inside every cluster: each find holds on to its two nearest neighbours
@@ -496,7 +497,7 @@ private final class BrainSimulation: ObservableObject {
                 var thread = Path()
                 thread.move(to: screen(node.pos, size))
                 thread.addLine(to: screen(other.element.pos, size))
-                context.stroke(thread, with: .color(color(node.type).opacity(0.20 * calm)), lineWidth: 0.6)
+                context.stroke(thread, with: .color(color(node.type).opacity(0.34 * calm)), lineWidth: 0.7)
             }
         }
 
@@ -507,7 +508,7 @@ private final class BrainSimulation: ObservableObject {
             var silk = Path()
             silk.move(to: from)
             silk.addQuadCurve(to: to, control: CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 + 9 * zoom))
-            context.stroke(silk, with: .color(.white.opacity(0.20)), lineWidth: 0.8)
+            context.stroke(silk, with: .color(.white.opacity(0.34)), lineWidth: 0.9)
         }
 
         drawKinds(context: &context, size: size, color: color, label: label)
@@ -546,7 +547,14 @@ private final class BrainSimulation: ObservableObject {
             context.drawLayer { layer in
                 layer.translateBy(x: origin.x, y: origin.y)
                 layer.scaleBy(x: zoom, y: zoom)
-                SpiderRenderer.draw(context: &layer, spider: spider, sec: Double(clock), onLightSurface: false, style: style)
+                let light: CGFloat = 74
+                layer.fill(
+                    Path(ellipseIn: CGRect(x: spider.pos.x - light, y: spider.pos.y - light, width: light * 2, height: light * 2)),
+                    with: .radialGradient(
+                        Gradient(colors: [Color(red: 0.62, green: 0.72, blue: 1.0).opacity(0.20), .clear]), center: spider.pos, startRadius: 4, endRadius: light
+                    )
+                )
+                SpiderRenderer.draw(context: &layer, spider: spider, sec: Double(clock), onLightSurface: false, style: style, lift: 0.62)
             }
         }
     }
@@ -596,7 +604,7 @@ private final class BrainSimulation: ObservableObject {
                 Text("\(label(type)) · \(members.count)".uppercased())
                     .font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundColor(color(type).opacity(0.9)),
-                at: CGPoint(x: p.x, y: max(8, p.y - 20))
+                at: CGPoint(x: p.x, y: max(8, p.y - 22 * min(1.4, zoom)))
             )
         }
     }
@@ -633,8 +641,8 @@ private final class BrainSimulation: ObservableObject {
         var random = SeededRandom(7)
         for _ in 0..<90 {
             let p = screen(CGPoint(x: random.next() * size.width, y: random.next() * size.height), size, depth: 0.15)
-            let s = random.next(in: 0.3...0.9)
-            context.fill(Path(ellipseIn: CGRect(x: p.x - s, y: p.y - s, width: s * 2, height: s * 2)), with: .color(.white.opacity(Double(random.next(in: 0.08...0.34)))))
+            let s = random.next(in: 0.4...1.1)
+            context.fill(Path(ellipseIn: CGRect(x: p.x - s, y: p.y - s, width: s * 2, height: s * 2)), with: .color(.white.opacity(Double(random.next(in: 0.16...0.60)))))
         }
         for sky in past {
             var random = SeededRandom(UInt64(sky.id))
@@ -648,11 +656,11 @@ private final class BrainSimulation: ObservableObject {
                         var link = Path()
                         link.move(to: previous)
                         link.addLine(to: p)
-                        context.stroke(link, with: .color(.white.opacity(0.045)), lineWidth: 0.5)
+                        context.stroke(link, with: .color(.white.opacity(0.09)), lineWidth: 0.5)
                     }
                     previous = p
                     let s = random.next(in: 0.8...1.5)
-                    context.fill(Path(ellipseIn: CGRect(x: p.x - s, y: p.y - s, width: s * 2, height: s * 2)), with: .color(color(type).opacity(0.34)))
+                    context.fill(Path(ellipseIn: CGRect(x: p.x - s, y: p.y - s, width: s * 2, height: s * 2)), with: .color(color(type).opacity(0.5)))
                 }
             }
         }
