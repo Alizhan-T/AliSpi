@@ -13,6 +13,7 @@ from ddgs import DDGS
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from ..relevance import tidy_title
 from ..safety import has_adult_intent
 from .browser import normalize_video_url
 from .web import DDG_REGIONS, _ddgs_text_sync
@@ -124,7 +125,7 @@ async def _search_ddgs_videos(
     out: list[RawCandidate] = []
     for row in rows:
         url = (row.get("content") or row.get("url") or "").strip()
-        title = (row.get("title") or "").strip()
+        title = tidy_title(row.get("title") or "")
         if not url.startswith("http") or not title:
             continue
         dom = urllib.parse.urlparse(url).netloc.lower().removeprefix("www.") or "video"
@@ -201,7 +202,7 @@ async def _search_ddgs_pages(lang: str, text: str, safesearch: str, page: int = 
     rows = await asyncio.to_thread(_ddgs_text_sync, text, DDG_REGIONS.get(lang, "wt-wt"), safesearch, 25, page)
     out: list[RawCandidate] = []
     for row in rows:
-        url, title = (row.get("href") or "").strip(), (row.get("title") or "").strip()
+        url, title = (row.get("href") or "").strip(), tidy_title(row.get("title") or "")
         if not url.startswith("http") or not title:
             continue
         video = normalize_video_url(url)

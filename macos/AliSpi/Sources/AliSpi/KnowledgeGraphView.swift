@@ -311,7 +311,7 @@ private final class BrainSimulation: ObservableObject {
             [(0.12, 0.20), (0.78, 0.14), (0.90, 0.78), (0.24, 0.86)],
             [(0.10, 0.18), (0.60, 0.08), (0.96, 0.48), (0.58, 0.92), (0.08, 0.84)],
         ]
-        let area = CGRect(x: size.width * 0.33, y: 34, width: max(80, size.width * 0.67 - 112), height: max(60, size.height - 54))
+        let area = CGRect(x: size.width * 0.33, y: 34, width: max(80, size.width * 0.67 - 126), height: max(60, size.height - 54))
         showsLabels = area.width * area.height / CGFloat(nodes.count) > Self.minLabelArea
         let reach = CGSize(width: area.width * (kinds.count == 1 ? 0.48 : 0.34), height: area.height * (kinds.count == 1 ? 0.46 : 0.26))
 

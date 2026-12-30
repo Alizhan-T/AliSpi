@@ -23,6 +23,21 @@ _FILLER = frozenset({
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
 
+_GLUED = re.compile(r"(?<=[a-zа-яё0-9.!?…)])(?=[A-ZА-ЯЁ][a-zа-яё]+ )")
+_CAMEL_NAMES = re.compile(r"(?:You|Tik|Git|Linked|Java|Open|Chat|Face|Whats|Stack|Power|Mac|Pay)$")
+
+
+def tidy_title(title: str) -> str:
+    """The metasearch sometimes glues several titles of one page together: keep the first and a sensible length."""
+    title = re.sub(r"\s+", " ", title).strip()
+    if len(title) > 90:
+        for seam in _GLUED.finditer(title):
+            if seam.start() >= 15 and not _CAMEL_NAMES.search(title[: seam.start()]):
+                title = title[: seam.start()]
+                break
+    return title if len(title) <= 140 else title[:139].rsplit(" ", 1)[0] + "…"
+
+
 def detect_lang(text: str) -> str:
     if re.search(r"[\u3040-\u30ff]", text):
         return "JA"

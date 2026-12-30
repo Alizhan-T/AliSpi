@@ -5,7 +5,7 @@ import asyncio
 from alispi.config import RuntimeConfig
 from alispi.engine import CrawlEngine
 from alispi.models import CrawlRequest, RawCandidate
-from alispi.relevance import coverage, is_relevant, is_short_clip, resolve_languages, score
+from alispi.relevance import coverage, is_relevant, is_short_clip, resolve_languages, score, tidy_title
 from alispi.sources.github import _simplified_queries
 
 
@@ -69,3 +69,12 @@ def test_full_videos_go_before_short_clips() -> None:
     assert score(clip, {"RU": "крипта прогноз shorts"}) == score(full, {"RU": "крипта прогноз shorts"})
     assert score(clip, {"RU": "крипта прогноз биткоин"}) < score(full, {"RU": "крипта прогноз биткоин"})
     assert score(clip, query) > score(weak, query)  # a much better match still wins
+
+
+def test_glued_titles_are_cut_after_the_first() -> None:
+    glued = "How solar panels work - video DailymotionHow do solar panels work? - video DailymotionThe power of solar energy explained"
+    assert tidy_title(glued) == "How solar panels work - video Dailymotion"
+    assert tidy_title("Как работает ГЭС") == "Как работает ГЭС"
+    kept = "The complete history of YouTube and TikTok channels that changed the way people learn to code at home"
+    assert tidy_title(kept) == kept
+    assert len(tidy_title("слово " * 60)) <= 140

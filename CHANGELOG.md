@@ -7,6 +7,7 @@
 - **Spider colours:** seven to choose from in Options.
 - **Hunt view:** ticks beside the scroll bar show where the marked passages are, with a counter of finds. When a site does not open, a banner says that you are looking at saved text.
 - Finds on the desktop no longer line up in two columns when the window is large, and do not cover its controls.
+- Titles glued together from several search results are cut to the first one.
 
 > Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
 

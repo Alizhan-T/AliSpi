@@ -13,6 +13,7 @@ from ddgs import DDGS
 
 from ..config import RuntimeConfig
 from ..models import RawCandidate
+from ..relevance import tidy_title
 from .browser import normalize_video_url
 
 DDG_REGIONS = {
@@ -165,7 +166,7 @@ async def _search_ddgs_web(
     out: list[RawCandidate] = []
     for row in rows:
         url = (row.get("href") or row.get("url") or "").strip()
-        title = (row.get("title") or "").strip()
+        title = tidy_title(row.get("title") or "")
         body = (row.get("body") or row.get("snippet") or "").strip()
         if not url.startswith("http") or not title:
             continue
