@@ -158,7 +158,7 @@ struct LiveHuntSplitView: View {
         .onChange(of: client.isCrawling) { _, crawling in
             if crawling {
                 queuedResultIds.removeAll()
-                webController.totalFinds = 0
+                webController.resetFinds()
                 sim.startHuntSession()
                 startAutoTabWatcher()
             } else {
@@ -635,10 +635,10 @@ struct LiveHuntSplitView: View {
                     .frame(width: 13, height: 3.5)
                     .position(x: geo.size.width - 9, y: max(4, min(geo.size.height - 4, place * geo.size.height)))
             }
-            if webController.totalFinds > 0 {
+            if webController.findsInTotal > 0 {
                 Text(ru
-                     ? "Отмечено здесь: \(webController.marks.count) · всего: \(webController.totalFinds)"
-                     : "Marked here: \(webController.marks.count) · in total: \(webController.totalFinds)")
+                     ? "Отмечено здесь: \(webController.findsHere) · всего: \(webController.findsInTotal)"
+                     : "Marked here: \(webController.findsHere) · in total: \(webController.findsInTotal)")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 11)
@@ -852,8 +852,22 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     @Published var pageIsLight: Bool = true
     @Published var showsOfflineCopy: Bool = false
     @Published var failedURLs: Set<String> = []
-    @Published var marks: [CGFloat] = []  // where the marked passages are on the page, from 0 to 1
-    @Published var totalFinds: Int = 0
+    @Published var marks: [CGFloat] = [] {  // where the marked passages are on the page, from 0 to 1
+        didSet { if marks.isEmpty { isMarking = false } }
+    }
+    @Published private var isMarking = false  // a passage is being marked right now: it counts as well
+    @Published private var findsByPage: [String: Int] = [:]  // a page opened again is not counted twice
+
+    var findsHere: Int { marks.count + (isMarking ? 1 : 0) }
+    var findsInTotal: Int {
+        let known = findsByPage[currentURLString] ?? 0
+        return findsByPage.values.reduce(0, +) - known + max(known, findsHere)
+    }
+    func resetFinds() {
+        marks = []
+        findsByPage = [:]
+    }
+
     private var requestedURL: String = ""
 
     let webView: WKWebView
@@ -1232,6 +1246,7 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     func updateHighlight(progress: CGFloat, seal: Bool) {
         let pct = Int(max(0, min(100, progress * 100)))
         let isLight = pageIsLight ? "true" : "false"
+        let page = webView.url
         let js: String
         if seal {
             js = """
@@ -1248,10 +1263,14 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
             })()
             """
             webView.evaluateJavaScript(js) { [weak self] value, _ in
-                guard let place = (value as? NSNumber)?.doubleValue else { return }
+                let place = (value as? NSNumber)?.doubleValue
                 Task { @MainActor in
-                    self?.marks.append(CGFloat(max(0, min(1, place))))
-                    self?.totalFinds += 1
+                    guard let self, self.webView.url == page else { return }
+                    self.isMarking = false
+                    guard let place else { return }
+                    self.marks.append(CGFloat(max(0, min(1, place))))
+                    let address = self.currentURLString
+                    self.findsByPage[address] = max(self.findsByPage[address] ?? 0, self.marks.count)
                 }
             }
             return
@@ -1262,14 +1281,17 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
               if (!el) return;
               const col = \(isLight) ? 'rgba(255, 224, 72, 0.44)' : 'rgba(255, 214, 74, 0.22)';
               el.style.backgroundImage = `linear-gradient(to bottom, ${col} 0%, ${col} \(pct)%, transparent \(pct)%)`;
-              return window.scrollY;
+              return [window.scrollY, el.classList.contains('alispi-mark-sealed') ? 1 : 0];
             })()
             """
         }
         webView.evaluateJavaScript(js) { [weak self] value, _ in
-            guard let y = (value as? NSNumber)?.doubleValue else { return }
+            guard let v = (value as? [NSNumber])?.map(\.doubleValue), v.count == 2 else { return }
+            let (y, isNew) = (v[0], v[1] == 0)
             Task { @MainActor in
-                guard let self, abs(y - self.wordsScroll) > 1 else { return }
+                guard let self, self.webView.url == page else { return }
+                if self.isMarking != isNew { self.isMarking = isNew }
+                guard abs(y - self.wordsScroll) > 1 else { return }
                 self.measureWords()  // the page was scrolled: the words are elsewhere now
             }
         }

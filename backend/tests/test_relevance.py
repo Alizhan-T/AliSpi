@@ -74,6 +74,9 @@ def test_full_videos_go_before_short_clips() -> None:
 def test_glued_titles_are_cut_after_the_first() -> None:
     glued = "How solar panels work - video DailymotionHow do solar panels work? - video DailymotionThe power of solar energy explained"
     assert tidy_title(glued) == "How solar panels work - video Dailymotion"
+    capitals = "Photosynthesis | The Dr. Binocs Show | Learn Series For KidsPHOTOSYNTHESIS FOR KIDS AND TODDLER - Dailymotion"
+    assert tidy_title(capitals) == "Photosynthesis | The Dr. Binocs Show | Learn Series For Kids"
+    assert tidy_title("Photosynthesis - video DailymotionVideos") == "Photosynthesis - video Dailymotion"
     assert tidy_title("Как работает ГЭС") == "Как работает ГЭС"
     kept = "The complete history of YouTube and TikTok channels that changed the way people learn to code at home"
     assert tidy_title(kept) == kept

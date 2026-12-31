@@ -23,7 +23,8 @@ _FILLER = frozenset({
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
 
-_GLUED = re.compile(r"(?<=[a-zа-яё0-9.!?…)])(?=[A-ZА-ЯЁ][a-zа-яё]+ )")
+_GLUED = re.compile(r"(?<=[a-zа-яё0-9.!?…)])(?=[A-ZА-ЯЁ][a-zа-яё]+ )|(?<=[a-zа-яё.!?…)])(?=[A-ZА-ЯЁ]{4,} )")
+_AFTER_SITE = re.compile(r"(\s[-–—|] (?:video )?Dailymotion)(?=[A-ZА-ЯЁ]).*$")  # a seam even in a short title
 _CAMEL_NAMES = re.compile(r"(?:You|Tik|Git|Linked|Java|Open|Chat|Face|Whats|Stack|Power|Mac|Pay)$")
 
 
@@ -31,6 +32,7 @@ def tidy_title(title: str) -> str:
     """The metasearch sometimes glues several titles of one page together: keep the first and a sensible length."""
     title = re.sub(r"\s+", " ", title).strip()
     title = re.sub(r"\s+[-–—|]\s+(?:смотреть (?:видео )?онлайн|смотреть видео)\b.*$", "", title, flags=re.I)
+    title = _AFTER_SITE.sub(r"\1", title)
     if len(title) > 90:
         for seam in _GLUED.finditer(title):
             if seam.start() >= 15 and not _CAMEL_NAMES.search(title[: seam.start()]):

@@ -354,13 +354,15 @@ async def export_crawl_to_folder(
     on_video: Callable[[int, int, float], Awaitable[None]] | None = None,
     more_videos: Callable[[int, set[str]], Awaitable[list[CrawlResult]]] | None = None,
     enrich: Callable[[list[CrawlResult], dict[str, str], dict[str, Path]], Awaitable[None]] | None = None,
+    recount: Callable[[], str] | None = None,
     summary_is_prose: bool = False,
 ) -> dict[str, Any]:
     """Create a folder with the report page, texts, code, PDFs and optional MP4s.
 
     enrich(results, file names, folders) completes the finds from the network before they are written.
 
-    more_videos(missing, sites that failed) is asked for replacements while videos are still missing; they join `results`.
+    more_videos(missing, sites that failed) is asked for replacements while videos are still missing; they join `results`,
+    and recount() then gives the summary that includes them.
     """
     out_dir = _unique_folder(base_dir, _clean_folder_name(query))
 
@@ -523,6 +525,8 @@ async def export_crawl_to_folder(
         if not any(videos_dir.iterdir()):
             videos_dir.rmdir()
     downloaded_count = succeeded
+    if recount:
+        summary = recount()
     _write_json()
 
     # Sites that were skipped without a download attempt because they do not answer at all

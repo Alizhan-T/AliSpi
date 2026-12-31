@@ -93,6 +93,15 @@ def test_extractive_summary_ru_and_en() -> None:
 
     en_summary = synth._extractive_summary("Metal shaders", "en", sample_results, waves=2)
     assert "Captured 2 sources" in en_summary and "2 waves" in en_summary
+    assert "2 languages" in en_summary
+
+    # A video that was found while saving is counted, a summary written by a model stays as it is
+    before = sample_results[:1]
+    first = synth._extractive_summary("Metal shaders", "en", before)
+    assert "across 1 language (EN)" in first
+    again = synth.recount(first, before, "Metal shaders", "en", sample_results)
+    assert "Captured 2 sources" in again and "Videos (1)" in again
+    assert synth.recount("Prose.", before, "Metal shaders", "en", sample_results) == "Prose."
 
 
 def test_websocket_deep_research_and_ask_results(monkeypatch) -> None:

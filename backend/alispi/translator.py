@@ -268,6 +268,12 @@ class TranslatorSynthesizer:
             lines.append(f"[{i}] {r.translated_title} ({r.source}, {r.original_lang}) — {r.translated_snippet[:210]}")
         return "\n".join(lines), citations
 
+    def recount(self, summary: str, before: list[CrawlResult], query: str, target_lang: TargetLang, results: list[CrawlResult], waves: int = 1) -> str:
+        """Videos found while saving join the results later: a summary with counts is written again, a model's prose is kept."""
+        if not before or len(results) == len(before) or summary != self._extractive_summary(query, target_lang, before, waves=waves):
+            return summary
+        return self._extractive_summary(query, target_lang, results, waves=waves)
+
     def _extractive_summary(
         self,
         query: str,
@@ -288,7 +294,7 @@ class TranslatorSynthesizer:
 
         if target_lang == "ru":
             parts = [
-                f"Паук собрал {len(results)} материалов по запросу «{query}»{wave_note_ru} из {len(langs_used)} языковых сегментов ({lang_str})."
+                f"Паук собрал {len(results)} материалов по запросу «{query}»{wave_note_ru} из {len(langs_used)} {'языкового сегмента' if len(langs_used) == 1 else 'языковых сегментов'} ({lang_str})."
             ]
             if gh:
                 parts.append(f"GitHub/AI ({len(gh)}): {', '.join(f'{r.original_title} [{r.original_lang}]' for r in gh[:2])}.")
@@ -303,7 +309,7 @@ class TranslatorSynthesizer:
             return " ".join(parts)
 
         parts = [
-            f'Captured {len(results)} sources for "{query}"{wave_note_en} across {len(langs_used)} languages ({lang_str}).'
+            f'Captured {len(results)} sources for "{query}"{wave_note_en} across {len(langs_used)} {"language" if len(langs_used) == 1 else "languages"} ({lang_str}).'
         ]
         if gh:
             parts.append(f"GitHub/AI ({len(gh)}): {', '.join(f'{r.original_title} [{r.original_lang}]' for r in gh[:2])}.")

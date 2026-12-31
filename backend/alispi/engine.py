@@ -469,6 +469,10 @@ class CrawlEngine:
         summary = await translator.synthesize_summary(
             req.query, req.target_lang, all_results, waves=waves_completed
         )
+        summarized = list(all_results)
+
+        def _recount() -> str:
+            return translator.recount(summary, summarized, req.query, req.target_lang, all_results, waves=waves_completed)
 
         # 5. Auto-export into organized local Desktop folder (+ optional MP4 downloads)
         export_path = report_path = ""
@@ -522,9 +526,11 @@ class CrawlEngine:
                     enrich=lambda found, names, folders: enrich_results(
                         translator.client, self.cfg, found, names, folders, save_code=req.save_code
                     ),
+                    recount=_recount,
                     summary_is_prose=self.cfg.active_llm_provider != "none",
                 )
                 report_path = exp["report_path"]
+                summary = _recount()
                 session_memory.save(session_id, all_results)  # now with the videos found on other sites
                 video_failures = exp["video_failures"]
                 export_path = exp["export_path"]
