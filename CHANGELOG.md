@@ -4,6 +4,8 @@
 
 The search was checked with real queries on live sites, and what did not fit was fixed.
 
+Includes 0.5.1: in the Live Reader the spider now walks over the real words of the page, and the panel shows everything read so far.
+
 - **Finds are about the subject itself.** A search for pilaf no longer brings pages about cooking in general, and a search for a crawler no longer brings a terminal.
 - **Much faster when YouTube does not answer.** AliSpi goes to other sites at once instead of asking YouTube for minutes.
 - The second wave asks about a real topic of the first one instead of random words from it.
