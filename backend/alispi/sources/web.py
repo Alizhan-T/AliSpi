@@ -137,6 +137,12 @@ async def search_web_multilingual(
     return merged
 
 
+# Results of another search, not a page about anything
+_RESULTS_PAGE = re.compile(
+    r"//(?:[\w-]+\.)*(?:yandex\.\w+/(?:video|images|search)|google\.\w+/search|bing\.com/(?:search|videos))|tiktok\.com/(?:tag|discover)/|youtube\.com/results", re.I
+)
+
+
 def _ddgs_text_sync(query: str, region: str, safesearch: str, max_results: int, page: int = 1) -> list[dict]:
     import time
 
@@ -168,7 +174,7 @@ async def _search_ddgs_web(
         url = (row.get("href") or row.get("url") or "").strip()
         title = tidy_title(row.get("title") or "")
         body = (row.get("body") or row.get("snippet") or "").strip()
-        if not url.startswith("http") or not title:
+        if not url.startswith("http") or not title or _RESULTS_PAGE.search(url):
             continue
         dom = _domain_of(url)
         video_url = normalize_video_url(url)
@@ -216,6 +222,8 @@ async def _search_gnews_rss(
             url = (item.findtext("link") or "").strip()
             source_el = item.find("source")
             src_name = (source_el.text or "").strip() if source_el is not None and source_el.text else "news.google.com"
+            if re.search(r"youtube|tiktok|instagram|facebook|vimeo|rutube", src_name, re.I):
+                continue  # a video among the news: there is nothing to read
             raw_desc = item.findtext("description") or ""
             desc = BeautifulSoup(raw_desc, "html.parser").get_text(" ", strip=True)
             if not url or not title:

@@ -14,7 +14,7 @@ from alispi.engine import Controls, CrawlEngine
 from alispi.enrich import read_whole
 from alispi.exporter import export_crawl_to_folder
 from alispi.models import CrawlRequest, CrawlResult, RawCandidate
-from alispi.relevance import tidy_title
+from alispi.relevance import essentials, is_relevant, tidy_title
 from alispi.translator import TranslatorSynthesizer
 
 FIRST = "https://s.example/post/story"
@@ -228,3 +228,37 @@ def test_addresses_of_one_page_look_the_same():
 
 def test_invisible_letters_leave_titles():
     assert tidy_title("Чёрные дыры \u2800\u3164\u200b как они образуются") == "Чёрные дыры как они образуются"
+
+
+def _page(title: str, text: str = "") -> RawCandidate:
+    return RawCandidate(id=title, type="article", lang="EN", source="s", url="https://s.example/" + title, title=title, snippet=text)
+
+
+def test_a_page_has_to_be_about_the_subject_itself():
+    asked = {"RU": "как приготовить плов", "EN": "how to cook pilaf"}
+    assert is_relevant(_page("Плов: 847 рецептов"), asked, set(asked))
+    assert is_relevant(_page("Rice pilaf recipe"), asked, set(asked))
+    assert not is_relevant(_page("Cook: definition and meaning"), asked, set(asked))
+    cats = {"RU": "смешные котики", "EN": "funny cat video"}
+    assert is_relevant(_page("Самые смешные кошки"), cats, set(cats))
+    assert not is_relevant(_page("Funny GIFs"), cats, set(cats))
+    assert not is_relevant(_page("Category of funny things"), cats, set(cats))
+    assert essentials("machine learning in medicine scientific articles") == ("learning", "medicine")
+    assert essentials("гта 6 дата выхода") == ("гта",)
+    assert essentials("как похудеть") == ()  # nothing to demand: the usual rule decides
+
+
+def test_a_site_that_does_not_answer_is_left_at_once(monkeypatch, tmp_path):
+    from alispi import exporter
+
+    assert exporter._classify_failure("ERROR: [youtube] x: Failed to extract any player response") == "limited"
+    tried: list[str] = []
+
+    async def _no(url, *_args, **_kwargs):
+        tried.append(url)
+        return "limited"
+
+    monkeypatch.setattr(exporter, "_download_video_mp4", _no)
+    videos = [_result(f"v{i}", "x", "video").model_copy(update={"url": f"https://www.youtube.com/watch?v={i}"}) for i in range(9)]
+    asyncio.run(export_crawl_to_folder(tmp_path, "q", "ru", {"RU": "q"}, "s", videos, max_video_downloads=3))
+    assert len(tried) <= 3

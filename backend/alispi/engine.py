@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import time
 import urllib.parse
 import uuid
@@ -21,7 +22,7 @@ from .deeper import MAX_PAGES, Knowledge, Link, Page, Visitor, beginning, follow
 from .enrich import enrich_results, read_whole
 from .exporter import export_crawl_to_folder, site_of
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
-from .relevance import detect_lang, in_language, is_relevant, resolve_languages, score, subject
+from .relevance import detect_lang, in_language, is_relevant, on_topic, resolve_languages, score, subject
 from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt, fetch_page_videos, refuse_local, silent_hosts
@@ -45,6 +46,17 @@ EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
 async def _noop_emit(_event: dict[str, Any]) -> None:
     return None
+
+
+def _same_video(cand: RawCandidate, others: list[RawCandidate]) -> bool:
+    """The same video uploaded twice: one title on one site."""
+    if cand.type != "video":
+        return False
+
+    def _name(c: RawCandidate) -> str:
+        return re.sub(r"\W+", "", c.title).lower()
+
+    return any(c.type == "video" and c.source == cand.source and _name(c) == _name(cand) for c in others)
 
 
 class ProgressReporter:
@@ -270,7 +282,8 @@ class CrawlEngine:
 
             # 3. Deep Research: a second search about what the first one has brought, then by links from page to page
             if req.deep_research and found:
-                followup = await translator.plan_followup_query(req.query, found)
+                await self._draw_map(translator, req, send, last=True)
+                followup = await translator.plan_followup_query(req.query, found, [t.name for t in hunt.topics if len(t.key) > 1])
                 if followup and check_query_safety(followup, safe_search=self.cfg.safe_search).allowed:
                     hunt.waves, hunt.followup = 2, followup
                     await progress.report("search", wave=2)
@@ -283,6 +296,7 @@ class CrawlEngine:
                         limit=max(3, req.max_results - len(hunt.got)),
                         wave=2,
                         seen_urls=hunt.seen,
+                        about=expanded,
                     )
                     await self._crawl_candidates(client, translator, candidates, req, send, progress=progress)
                 if "article" in req.sources:
@@ -327,6 +341,7 @@ class CrawlEngine:
             limit=limit,
             wave=max(2, hunt.waves),
             seen_urls=hunt.seen,
+            about=hunt.expanded,
         )
         await self._crawl_candidates(client, translator, candidates, req, send)
 
@@ -813,7 +828,10 @@ class CrawlEngine:
         wave: int,
         seen_urls: set[str],
         video_pool: int = 0,
+        about: dict[str, str] | None = None,
     ) -> list[RawCandidate]:
+        """`about` holds the user's own query when `expanded` is a narrower one: finds are judged by what was asked."""
+        about = about or expanded
         topic = classify(list(expanded.values()))
         source_set = fitting_sources(sources, topic)
         tech_communities = topic.technical or set(sources) != ALL_SOURCES
@@ -852,8 +870,11 @@ class CrawlEngine:
                 relevant = [
                     c
                     for c in batch
-                    if is_relevant(c, expanded, allowed_langs) and (tech_communities or not is_tech_community(c))
+                    if is_relevant(c, about, allowed_langs) and (tech_communities or not is_tech_community(c))
                 ]
+                # Pages with every essential word; the others only when there are none
+                full = [c for c in relevant if on_topic(c, about.values()) >= 1]
+                relevant = full or relevant
                 # Everyday topics read best in the user's own language; technical ones are often better in English
                 bonus = 0.5 if topic.everyday else 0.0
                 relevant.sort(key=lambda c: score(c, expanded) + bonus * (detect_lang(c.title) == own_lang), reverse=True)
@@ -877,7 +898,7 @@ class CrawlEngine:
                     c = batch[idx]
                     if c.type != "video" and others_left <= 0:
                         continue
-                    if same_page(c.url) not in seen_urls and is_safe_candidate(
+                    if same_page(c.url) not in seen_urls and not _same_video(c, candidates) and is_safe_candidate(
                         c.url,
                         c.title,
                         c.snippet,

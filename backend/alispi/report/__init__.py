@@ -21,7 +21,7 @@ _JS = (_HERE / "report.js").read_text(encoding="utf-8")
 _SPIDER = (_HERE / "spider.svg").read_text(encoding="utf-8")
 
 _NOISE = re.compile(
-    r"подпи(?:ш|с)|смотри(?:те)? |куп(?:и|ить)|скид|реклам|cookie|subscribe|sign up|click|buy now|discount|watch (?:free|now)|войти|закладк|регистрац|log ?in|sign in|https?://|#\w+|©", re.I
+    r"подпи(?:ш|с)|смотри(?:те)? |куп(?:и|ить)|скид|реклам|cookie|subscribe|sign up|click|buy now|discount|watch (?:free|now)|войти|закладк|регистрац|log ?in|sign in|https?://|www\.|аннотация научной|делимся|узнайте|источник актуальных|see the complete|в этой статье|читайте|#\w+|©", re.I
 )
 _KINDS_RU = {"github": "Проекты", "paper": "Наука", "article": "Статьи", "video": "Видео", "forum": "Обсуждения"}
 _KINDS_EN = {"github": "Projects", "paper": "Papers", "article": "Articles", "video": "Videos", "forum": "Discussions"}
@@ -173,7 +173,7 @@ _NOT_ALONE = re.compile(
     r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)\w*|the (?:chart|table|figure|graph)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b|\b(?:we|our|мы|наш\w*)\b",
     re.I,
 )
-_ADVERT = re.compile(r"^(?:смотрите |подпис|watch |subscribe|follow )", re.I)
+_ADVERT = re.compile(r"^(?:купи|заказ|промокод|buy |get |смотрите |подпис|watch |subscribe|follow )", re.I)
 _WHERE = re.compile(r"\b(?:github|gitlab|hugging ?face|open[- ]?source|репозитори\w*|(?:с )?открыт\w+ (?:исходн\w+ )?код\w*)\b", re.I)
 _EXPLAINS = re.compile(r" [—–-] (?:это )?|\bявля|\bназыва|\b(?:is|are) (?:a|an|the)\b", re.I)
 
@@ -185,8 +185,10 @@ def _about(r: CrawlResult) -> str:
     if r.original_snippet.startswith("Academic publication ("):
         return ""  # the paper has no abstract, and its year and citations are shown anyway
     text = re.sub(r"\*\*|__(?=\S)|(?<=\S)__|`", "", text)
-    if r.type == "video" and _ADVERT.search(text):
-        return ""
+    if r.type == "video":
+        text = re.sub(r"\s+", " ", re.sub(r"https?://\S+|(?<!\w)#[\w-]+", "", text)).strip(" .·-")
+        if _ADVERT.search(text) or len(text) < 25:
+            return ""
     text = re.sub(r"\s+([.,;:!?])(?=\s|$)", r"\1", text)
     if len(text) > 380:
         ends = [m.end() for m in re.finditer(r"[.!?](?=\s[A-ZА-ЯЁ«])", text[:380])]
@@ -205,7 +207,8 @@ def main_points(report: Report, limit: int = 5) -> list[tuple[str, CrawlResult]]
             host = _host(r.url)
             if (host in sites and kind != "github") or len(points) >= limit:
                 continue
-            if fitting := telling_sentences(r, [report.query, *report.expanded.values()], report.lang):
+            said = {text for text, _ in points}  # two sites may carry the same words
+            if fitting := [s for s in telling_sentences(r, [report.query, *report.expanded.values()], report.lang) if s[1] not in said]:
                 sites.add(host)
                 points.append((max(fitting)[1], r))
     return points
@@ -223,13 +226,13 @@ def telling_sentences(r: CrawlResult, asked: list[str], lang: str, length: int =
     page = str(r.extra.get("page_text") or "")[:length]
     text = page if r.type == "article" and page and in_language(page, lang) else _about(r)
     sentences = [
-        re.sub(r"\*\*|__|`|\[\d+\]", "", s).strip(" ·–—-*")
+        _DATE_FIRST.sub("", re.sub(r"\*\*|__|`|\[\d+\]", "", s).strip(" ·–—-*"))
         for line in text.splitlines() if not line.startswith(("#", "|"))
         for s in re.split(r"(?<=[.!?])\s+(?=[A-ZА-ЯЁ«\"(])", line)
     ]
     return [
         (_value(i, s), s) for i, s in enumerate(sentences)
-        if 50 <= len(s) <= 320 and s.endswith((".", "!", ".)")) and not s.endswith("..") and "##" not in s and not re.match(r"(?:шаг|step) ?\d", s, re.I) and max(coverage(q, s) for q in queries) > 0 and not _NOISE.search(s) and not _NOT_ALONE.search(s)
+        if 50 <= len(s) <= 320 and s.endswith((".", "!", ".)")) and not s.endswith("..") and not s[0].islower() and not re.search(r"##| // |[*<>\\]", s) and not re.match(r"(?:шаг|step) ?\d", s, re.I) and not re.search(r"(?:шаг|step) ?\d+\W*$", s, re.I) and max(coverage(q, s) for q in queries) > 0 and not _NOISE.search(s) and not _NOT_ALONE.search(s)
         and (in_language(s, lang) or r.original_snippet == r.translated_snippet and s.isascii())
     ]
 

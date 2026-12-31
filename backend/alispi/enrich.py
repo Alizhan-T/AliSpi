@@ -175,6 +175,7 @@ def read_article(html: str, url: str) -> dict[str, str]:
     text = trafilatura.extract(
         html, url=url, output_format="markdown", include_comments=False, include_images=False, include_links=False, favor_precision=True
     ) or ""
+    text = re.sub(r"<su[pb]>.*?</su[pb]>|\\?\[\d+\\?\]", "", text)  # marks of footnotes
     meta = trafilatura.extract_metadata(html, default_url=url)
     return {
         "text": text.strip(),

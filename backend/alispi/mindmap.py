@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from .models import CrawlResult, RawCandidate
-from .relevance import _FILLER, _stem, detect_lang
+from .relevance import _FILLER, _stem, detect_lang, forms
 
 MAX_TOPICS = 7
 _WORD = re.compile(r"[^\W\d_][^\W_]*(?:-[^\W_]+)*")
@@ -28,7 +28,7 @@ _WEAK = frozenset(
     "время года году лет часть части пример примеры примера случае помощью результате образом данный данная данные такой такая такие этого этой этих этом всех всего одной одного одна один первый первая второй вторая "
     "основные основная основной различные различных большое большой новые новый самый просто именно процесс процесса процессе процессы нужно важно например поэтому однако "
     "which their there these those where while would could should other than then them they have been were also more most some such into over only your does when between during about after before being first using used "
-    "many make made different important example process called known through because each both very just like even well there part parts time year years people work works need needs take takes help helps new one two three click read free best good great learn more website page pages site articles article right left side next previous object objects share links link ingredients documentation place start end hours hour minutes want look looks full little lot thing things kind type types number form forms level объект объекты объекта объектов способ способы вид виды вещество вещества количество условия условие образование вид вопрос вопросы ответ человек люди день дни час часы минута минуты раз страница сайт статья рисунок таблица фото видео рецепт рецепты автор тема роль значение основа ряд группа форма приготовление ингредиент ингредиенты общий главный следующий отдельный собственный хороший лучший".split()
+    "many make made different important example process called known through because each both very just like even well there part parts time year years people work works need needs take takes help helps new one two three click read free best good great learn more website page pages site articles article right left side next previous object objects github stars badge license readme install installation version features feature support docs access https file files share links link ingredients documentation place start end hours hour minutes want look looks full little lot thing things kind type types number form forms level объект объекты объекта объектов способ способы вид виды вещество вещества количество условия условие образование вид вопрос вопросы ответ человек люди день дни час часы минута минуты раз страница сайт статья рисунок таблица фото видео рецепт рецепты автор тема роль значение основа ряд группа форма приготовление ингредиент ингредиенты общий главный следующий отдельный собственный хороший лучший".split()
 )
 
 
@@ -55,7 +55,15 @@ class _Phrase:
 def page_of(r: CrawlResult | RawCandidate) -> str:
     title = r.original_title if isinstance(r, CrawlResult) else r.title
     text = r.original_snippet if isinstance(r, CrawlResult) else r.snippet
-    return f"# {title}\n\n{r.extra.get('page_text') or r.extra.get('readme') or text}"
+    body = str(r.extra.get("page_text") or "") or _readable(str(r.extra.get("readme") or "")) or text
+    return f"# {title}\n\n{body}"
+
+
+def _readable(readme: str) -> str:
+    """A project description without code, badges, tables and addresses."""
+    text = re.sub(r"```.*?```|<!--.*?-->|<[^>]+>", " ", readme, flags=re.S)
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return re.sub(r"https?://\S+|^\|.*$|`[^`]*`", " ", text, flags=re.M)
 
 
 def _site(url: str) -> str:
@@ -66,17 +74,9 @@ def _key(phrase: str) -> tuple[str, ...]:
     return tuple(_stem(w.lower()) for w in _WORD.findall(phrase) if w.lower() not in _LINK_WORDS)
 
 
-@lru_cache(maxsize=1)
-def _grammar():  # noqa: ANN202
-    """The dictionary of Russian word forms: it takes a third of a second to open, so only when it is needed."""
-    import pymorphy3
-
-    return pymorphy3.MorphAnalyzer(lang="ru")
-
-
 @lru_cache(maxsize=30_000)
 def _form(word: str):  # noqa: ANN202
-    return _grammar().parse(word)[0]
+    return forms().parse(word)[0]
 
 
 @lru_cache(maxsize=30_000)
@@ -120,7 +120,7 @@ def _fits_together(a: str, b: str) -> bool:
     if not (re.search(r"[а-яё]", a, re.I) and re.search(r"[а-яё]", b, re.I)):
         return False
     if _part(a) == "noun":
-        return any({"NOUN", "gent"} in p.tag for p in _grammar().parse(b.lower())[:3])
+        return any({"NOUN", "gent"} in p.tag for p in forms().parse(b.lower())[:3])
     return True
 
 

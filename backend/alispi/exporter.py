@@ -71,6 +71,7 @@ def _file_names(results: list[CrawlResult], taken: set[str]) -> dict[str, str]:
 
 
 START_SECONDS = 90  # to open the page and find the stream
+FIRST_BYTES_SECONDS = 60  # the stream is known, but nothing comes
 STALL_SECONDS = 300  # silence during a download, e.g. while a long video is being merged
 MAX_PARALLEL_DOWNLOADS = 4
 MAX_SHOWN_FAILURES = 4
@@ -96,7 +97,7 @@ VIDEO_FAILURES = {
     "error": ("ошибка сайта или сети", "site or network error"),
 }
 # After this many such failures the site's other videos are skipped; the last three may concern a single video
-_FAILURES_BEFORE_SKIP = {"limited": 1, "unreachable": 1, "forbidden": 2, "country": 2, "login": 2}
+_FAILURES_BEFORE_SKIP = {"limited": 1, "unreachable": 1, "forbidden": 2, "country": 2, "login": 2, "error": 3, "changed": 3}
 _RETRY_AS_BROWSER = frozenset({"error", "forbidden", "changed", "unreachable"})
 _UNREACHABLE_RE = re.compile(
     r"timed out|timeout|connection (?:reset|refused|aborted|closed)|failed to resolve|resolve host|name or service|nodename nor|"
@@ -113,7 +114,7 @@ def _classify_failure(stderr: str) -> str:
     low = stderr.lower()
     if "drm" in low:
         return "protected"
-    if "not a bot" in low:  # YouTube asks this when one address has downloaded a lot
+    if "not a bot" in low or "player response" in low:  # YouTube asks this when one address has downloaded a lot
         return "limited"
     if any(mark in low for mark in ("sign in", "log in", "login", "private video", "cookies", "members-only")):
         return "login"
@@ -219,9 +220,10 @@ async def _run_ytdlp_once(
 ) -> str | None:
     ffmpeg = _find_ffmpeg()
     node = _find_node()
-    # Direct .mp4/.m3u8 URLs often have numeric filenames (e.g. 49378.mp4); use the page title when available
-    if title and _DIRECT_MEDIA_URL_RE.search(url):
-        safe_title = _clean_folder_name(title, 54).replace("%", "%%")
+    # Direct .mp4/.m3u8 URLs often have numeric filenames (e.g. 49378.mp4): the page title is used for those,
+    # and the title from the search elsewhere: many sites put hashtags where the name should be
+    if title:
+        safe_title = _clean_folder_name(title, 60).replace("%", "%%")
         out_template = str(target_dir / f"{safe_title} [%(id)s].%(ext)s")
     else:
         out_template = str(target_dir / "%(title).60s [%(id)s].%(ext)s")
@@ -236,7 +238,7 @@ async def _run_ytdlp_once(
         "--socket-timeout",
         "15",
         "--retries",
-        "5",
+        "3",
         "--fragment-retries",
         "10",
         "--extractor-retries",
@@ -266,7 +268,7 @@ async def _run_ytdlp_once(
         url,
     ]
     saved = ""
-    started = False
+    started = flowing = False
     errors: list[str] = []
     best = 0.0
     try:
@@ -281,9 +283,10 @@ async def _run_ytdlp_once(
         assert proc.stdout
         last_report = 0.0
         try:
-            while raw := await asyncio.wait_for(proc.stdout.readline(), timeout=STALL_SECONDS if started else START_SECONDS):
+            while raw := await asyncio.wait_for(proc.stdout.readline(), timeout=STALL_SECONDS if flowing else FIRST_BYTES_SECONDS if started else START_SECONDS):
                 line = raw.decode(errors="ignore").strip()
                 if line.startswith(PROGRESS_PREFIX):
+                    flowing = flowing or line.split()[1:2] not in ([], ["NA"], ["0"])
                     fraction = _progress_fraction(line)
                     now = time.monotonic()
                     if fraction is not None and fraction > best and now - last_report >= 1:
@@ -298,7 +301,7 @@ async def _run_ytdlp_once(
                     saved = line
             await proc.wait()
         except asyncio.TimeoutError:
-            return "timeout" if started else "unreachable"
+            return "timeout" if flowing else "unreachable"
         finally:
             if proc.returncode is None:  # stalled or the crawl was cancelled
                 await _kill_with_helpers(proc)
@@ -465,7 +468,7 @@ async def export_crawl_to_folder(
         extra_kwargs: dict[str, Any] = {}
         if referer := str((r.extra or {}).get("referer") or ""):
             extra_kwargs["referer"] = referer
-        if _DIRECT_MEDIA_URL_RE.search(r.url) and r.translated_title:
+        if r.translated_title:
             extra_kwargs["title"] = r.translated_title
         saved_files: list[Path] = []
         reason = await _download_video_mp4(

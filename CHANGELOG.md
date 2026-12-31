@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.2
+
+Checked by six real searches with 13 videos, all of them opened and decoded.
+
+- **Finds are about the subject itself.** A search for pilaf no longer brings pages about cooking in general, and a search for a crawler no longer brings a terminal.
+- **Much faster when YouTube does not answer.** AliSpi goes to other sites at once instead of asking YouTube for minutes.
+- The second wave asks about a real topic of the first one instead of random words from it.
+- One video uploaded twice is found once. Pages with results of other searches and live channels are left out.
+- Saved videos are named after the find and not after hashtags.
+- The main points of the report no longer have advertising lines and torn sentences.
+- Topics of code projects no longer come from badges and commands.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.5.1
 
 - **Live Reader:** the spider walks over the real words of the page and they rise under its feet. Before, it only drew a frame in an empty place.

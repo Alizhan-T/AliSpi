@@ -6,14 +6,13 @@ import asyncio
 import json
 import logging
 import re
-from collections import Counter
 from typing import Any
 
 import httpx
 
 from .config import RuntimeConfig
 from .models import CrawlResult, TargetLang
-from .relevance import in_language
+from .relevance import in_language, subject
 
 log = logging.getLogger("uvicorn.error")
 
@@ -153,7 +152,7 @@ class TranslatorSynthesizer:
         pairs = await asyncio.gather(*(_one(code) for code in langs))
         return dict(pairs)
 
-    async def plan_followup_query(self, original_query: str, wave1_results: list[CrawlResult]) -> str:
+    async def plan_followup_query(self, original_query: str, wave1_results: list[CrawlResult], topics: list[str] | None = None) -> str:
         """Generate a focused Wave-2 Deep Research follow-up query based on Wave-1 findings."""
         if not wave1_results:
             return ""
@@ -173,17 +172,9 @@ class TranslatorSynthesizer:
                 if 4 <= len(cleaned) <= 90:
                     return cleaned
 
-        # Zero-Key statistical keyphrase extraction from Wave-1 results
-        orig_tokens = {w.lower() for w in re.findall(r"[A-Za-z0-9_+#-]{3,}", original_query)}
-        counts: Counter[str] = Counter()
-        for r in wave1_results:
-            for tok in re.findall(r"[A-Za-z][A-Za-z0-9_-]{3,20}", f"{r.original_title} {r.original_snippet}"):
-                low = tok.lower()
-                if low not in _STOPWORDS and low not in orig_tokens and not low.startswith("http"):
-                    counts[tok] += 1
-
-        top_terms = [term for term, _ in counts.most_common(2)]
-        return " ".join([original_query.strip(), *top_terms])
+        # Without a language model: the largest topic of the first wave, in the words of the pages themselves
+        about = subject(original_query)
+        return f"{about} {topics[0].lower()}" if topics else f"{about} {'подробно' if re.search('[а-яё]', about, re.I) else 'in depth'}"
 
     async def synthesize_summary(
         self,

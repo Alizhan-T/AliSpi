@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 
 from .models import RawCandidate
 
@@ -16,7 +17,7 @@ _WANTS_CLIPS = re.compile(r"\bshorts\b|\bshort (?:video|clip)|\breels?\b|tik.?to
 _FILLER = frozenset({
     "the", "and", "for", "with", "how", "what", "about", "from", "best", "near", "are",
     "как", "для", "или", "что", "это", "при", "про", "под", "без", "все", "где", "мне", "найди", "найти", "покажи", "самые",
-    "видео", "video", "videos", "ролик", "ролики",
+    "видео", "video", "videos", "ролик", "ролики", "кратко", "коротко", "подробно", "briefly",
     "статья", "статьи", "статей", "статью", "article", "articles", "papers", "реферат", "реферата", "курсовая", "курсовую",
     "курсовой", "диплом", "дипломная", "доклад", "эссе", "essay", "coursework",
 })
@@ -136,13 +137,116 @@ def score(cand: RawCandidate, queries: dict[str, str]) -> float:
     return match - clip_penalty(cand, queries.values())
 
 
+# What people do with a subject or how they praise it: "how to cook pilaf" is about pilaf
+_GENERAL = frozenset(
+    "cook cooking make making build building create creating learn start starting use using get getting buy find watch play choose work works working form forms formed forming become grow fix solve write "
+    "release date price time download depth detail details best top funny cute easy simple quick good great cool popular free online full complete ultimate detailed latest new old open source public modern beginner beginners dummies kids students guide guides tutorial "
+    "tutorials walkthrough lesson lessons course courses recipe recipes tips tricks ideas list examples example review reviews compilation moments explained explanation overview introduction intro basics step steps "
+    "scientific abstract essay report thesis coursework presentation research study studies paper papers news facts summary brief briefly short project projects repository repo github code tool tools library app apps "
+    "смешной смешное веселый веселое прикольный прикольное милый лучший лучшее хороший простой простое легкий быстрый быстрое домашний полный подробный новый новое бесплатный современный научный научное популярный "
+    "рецепт гайд урок уроки курс курсы советы совет список пример обзор подборка прикол объяснение введение основа основы шаг начинающий новичок ребенок научный исследование новость факт кратко краткий коротко "
+    "проект код программа инструмент библиотека приложение способ инструкция реферат доклад эссе презентация конспект условие значение причина дата выход подробно".split()
+)
+# Different words for one thing in everyday searches
+_SAME = (
+    frozenset("кот котик кошка кошечка котенок".split()), frozenset("собака собачка пес щенок".split()), frozenset("машина автомобиль авто тачка".split()),
+    frozenset("фильм кино".split()), frozenset("телефон смартфон".split()), frozenset("крипта криптовалюта биткоин".split()), frozenset("ии нейросеть интеллект".split()),
+)
+_PLACE_WORDS = frozenset("in for of about with on to from by at and or vs versus without into".split())
+_ENDINGS = r"(?:s|es|\u2019s|'s)?"
+
+
+@lru_cache(maxsize=1)
+def forms():  # noqa: ANN202
+    """The dictionary of Russian word forms, opened on first use."""
+    import pymorphy3
+
+    return pymorphy3.MorphAnalyzer(lang="ru")
+
+
+@lru_cache(maxsize=30_000)
+def lemma(word: str) -> tuple[str, str]:
+    """The dictionary form of a Russian word and its part of speech."""
+    form = forms().parse(word)[0]
+    return form.normal_form.replace("ё", "е"), str(form.tag.POS or "")
+
+
+@lru_cache(maxsize=500)
+def essentials(query: str) -> tuple[str, ...]:
+    """The words a page has to have: nouns in Russian, the last word of every phrase in English.
+
+    "machine learning in medicine" -> learning, medicine; "смешные котики" -> котик.
+    """
+    words = re.findall(r"[^\W_]+(?:-[^\W_]+)*", query.lower().replace("ё", "е"))
+    if detect_lang(query) == "RU":
+        kinds: dict[str, list[str]] = {"name": [], "quality": []}
+        for w in words:
+            base, part = lemma(w)
+            if len(w) < 3 or w.isdigit() or {w, base} & (_FILLER | _GENERAL):
+                continue
+            if w.isascii() or not forms().word_is_known(w):  # a name: iphone, гта
+                kinds["name"].append(w)
+            elif part in ("NOUN", "ADJF"):
+                kinds["name" if part == "NOUN" else "quality"].append(base)
+        return tuple(dict.fromkeys(kinds["name"] or kinds["quality"]))  # "выучить английский" has no noun
+    if detect_lang(query) != "EN":
+        return ()
+    found, phrase = [], []
+    for w in [*words, "of"]:
+        if w not in _PLACE_WORDS:
+            phrase.append(w)
+            continue
+        telling = [p for p in phrase if len(p) >= 3 and not p.isdigit() and p not in _GENERAL and p not in _FILLER and not p.endswith("ly")]
+        found += telling[-1:]
+        phrase = []
+    return tuple(dict.fromkeys(found))
+
+
+@lru_cache(maxsize=500)
+def _pattern(word: str) -> re.Pattern[str]:
+    base = re.sub(r"(?<=[^s])s$", "", word) if len(word) > 3 else word
+    if len(base) > 5:
+        return re.compile(rf"\b{re.escape(base[: max(5, len(base) - 2)])}", re.I)
+    return re.compile(rf"\b{re.escape(base)}{_ENDINGS}\b", re.I)  # "cat" is not "category"
+
+
+def names_subject(query: str, text: str) -> float:
+    """The share of the query's essential words the text has, from 0 to 1. Without such words nothing is demanded."""
+    needed = essentials(query)
+    if not needed:
+        return 1.0
+    low = text.lower().replace("ё", "е")
+    lemmas: set[str] = set()
+    if any(not w.isascii() for w in needed):
+        said = set(re.findall(r"[а-я]{3,}", low))
+        lemmas = said | {lemma(w)[0] for w in said}
+
+    def _has(word: str) -> bool:
+        if word.isascii():
+            return bool(_pattern(word).search(low))
+        root = re.sub(r"(?:ик|ек|ок)$", "", word)  # котик -> кот, котята
+        if word in lemmas or root in lemmas or any(word in same and same & lemmas for same in _SAME):
+            return True
+        if len(word) >= 6:
+            return any(other.startswith(word[: len(word) - 2]) for other in lemmas)
+        return root != word and any(re.fullmatch(rf"{root}(?:ик|ят|ен|енок|яра)\w*", other) for other in lemmas)
+
+    return sum(_has(w) for w in needed) / len(needed)
+
+
+def on_topic(cand: RawCandidate, queries: Iterable[str]) -> float:
+    return max((names_subject(q, f"{cand.title} {cand.snippet}") for q in queries), default=1.0)
+
+
 def is_relevant(cand: RawCandidate, queries: dict[str, str], allowed_langs: set[str]) -> bool:
     lang = detect_lang(cand.title)
     if lang != "EN" and lang not in allowed_langs:
         return False
     text = f"{cand.title} {cand.snippet}"
+    # Descriptions of videos are full of other names: the title has to say what it is about
+    named = cand.title if cand.type == "video" else text
     for query in queries.values():
         needed = 0.5 if len(query_stems(query)) <= 2 else 0.34
-        if coverage(query, text) >= needed:
+        if coverage(query, text) >= needed and names_subject(query, named) >= 0.5:
             return True
     return False

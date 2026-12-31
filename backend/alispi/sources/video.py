@@ -129,6 +129,8 @@ async def _search_ddgs_videos(
         if not url.startswith("http") or not title:
             continue
         dom = urllib.parse.urlparse(url).netloc.lower().removeprefix("www.") or "video"
+        if dom.startswith("live."):
+            continue  # a channel on air, not a recording
         if skip_yt_family and any(h in dom for h in ("youtube.com", "youtu.be", "bilibili.com")):
             continue
         duration = (row.get("duration") or "Video").strip()
