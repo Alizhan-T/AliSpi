@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The chosen language is kept between launches. The first time, AliSpi follows the language of the Mac.
+- Menus, examples, statuses and the API key window are in English too when English is chosen.
+- The spider no longer waits again and again at a page that asks to prove being human.
+
 ## 0.4.1
 
 Includes everything planned for 0.4.0, which was not released on its own.

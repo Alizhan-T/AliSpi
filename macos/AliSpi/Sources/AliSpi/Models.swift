@@ -41,6 +41,7 @@ enum TargetLang: String, Codable, CaseIterable {
     /// Before the first choice: Russian where the Mac speaks Russian or Kazakh, English for the rest
     static let initial: TargetLang = ["ru", "kk"].contains { Locale.preferredLanguages.first?.hasPrefix($0) == true } ? .ru : .en
     static var saved: TargetLang { UserDefaults.standard.string(forKey: key).flatMap(TargetLang.init(rawValue:)) ?? initial }
+    static func say(_ ru: String, _ en: String) -> String { saved == .ru ? ru : en }
 }
 
 enum HUDViewMode: String, CaseIterable {

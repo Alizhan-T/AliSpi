@@ -950,32 +950,32 @@ struct SettingsSheetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Настройки провайдеров (BYOK / SearXNG)")
+            Text(TargetLang.say("Настройки провайдеров (BYOK / SearXNG)", "Provider settings (BYOK / SearXNG)"))
                 .font(.headline)
-            Text("Все ключи опциональны — без них AliSpi работает в бесплатном Zero-Key режиме. Подними ./scripts/start_searxng.sh и вставь http://127.0.0.1:8080 для 70+ поисковиков.")
+            Text(TargetLang.say("Все ключи опциональны — без них AliSpi работает в бесплатном Zero-Key режиме. Подними ./scripts/start_searxng.sh и вставь http://127.0.0.1:8080 для 70+ поисковиков.", "All keys are optional: without them AliSpi works in the free Zero-Key mode. For 70+ search engines, start ./scripts/start_searxng.sh and enter http://127.0.0.1:8080."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             Form {
                 SecureField("Gemini API Key", text: $geminiKey)
                 SecureField("OpenAI / OpenRouter API Key", text: $openaiKey)
-                TextField("OpenAI Base URL (пусто — без изменений)", text: $openaiBase)
-                TextField("Ollama Model (напр. qwen2.5:7b)", text: $ollamaModel)
-                SecureField("GitHub Token (выше лимит)", text: $githubToken)
+                TextField(TargetLang.say("OpenAI Base URL (пусто — без изменений)", "OpenAI Base URL (empty: no change)"), text: $openaiBase)
+                TextField(TargetLang.say("Ollama Model (напр. qwen2.5:7b)", "Ollama Model (e.g. qwen2.5:7b)"), text: $ollamaModel)
+                SecureField(TargetLang.say("GitHub Token (выше лимит)", "GitHub Token (higher limit)"), text: $githubToken)
                 TextField("SearXNG URL (http://127.0.0.1:8080)", text: $searxngUrl)
             }
             .formStyle(.grouped)
 
-            Text("Ключи хранятся в Связке ключей macOS и остаются после перезапуска.")
+            Text(TargetLang.say("Ключи хранятся в Связке ключей macOS и остаются после перезапуска.", "Keys are kept in the macOS Keychain and stay after a restart."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             HStack {
-                Text("Провайдер: \(client.backendStatus.llmProvider) · SearXNG: \(client.backendStatus.searxngConfigured ? "ON" : "OFF")")
+                Text(TargetLang.say("Провайдер", "Provider") + ": \(client.backendStatus.llmProvider) · SearXNG: \(client.backendStatus.searxngConfigured ? "ON" : "OFF")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Удалить ключи", role: .destructive) {
+                Button(TargetLang.say("Удалить ключи", "Delete keys"), role: .destructive) {
                     Task {
                         await client.updateBackendConfig([
                             "gemini_api_key": "", "openai_api_key": "", "github_token": "", "tavily_api_key": ""
@@ -983,8 +983,8 @@ struct SettingsSheetView: View {
                         dismiss()
                     }
                 }
-                Button("Отмена") { dismiss() }
-                Button("Применить") {
+                Button(TargetLang.say("Отмена", "Cancel")) { dismiss() }
+                Button(TargetLang.say("Применить", "Apply")) {
                     var payload: [String: String] = [:]
                     if !geminiKey.isEmpty { payload["gemini_api_key"] = geminiKey }
                     if !openaiKey.isEmpty { payload["openai_api_key"] = openaiKey }

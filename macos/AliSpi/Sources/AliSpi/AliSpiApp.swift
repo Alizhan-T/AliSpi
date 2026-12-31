@@ -239,7 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !isCompact && frameBeforeFullScreen == nil { mainWindow.saveFrame(usingName: Self.frameName) }
     }
 
-    private func say(_ ru: String, _ en: String) -> String { TargetLang.saved == .ru ? ru : en }
+    private func say(_ ru: String, _ en: String) -> String { TargetLang.say(ru, en) }
 
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

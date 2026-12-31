@@ -17,7 +17,7 @@ final class CrawlerClient: ObservableObject {
     @Published var humanChecks: [HumanCheck] = []
     @Published var progress: CrawlProgress? = nil
     @Published var completion: CrawlCompletion? = nil
-    @Published var statusMessage: String = "Подключаюсь к локальному бэкенду..."
+    @Published var statusMessage: String = TargetLang.say("Запускаюсь...", "Starting...")
     @Published var sessionId: String = ""
     @Published var currentWave: Int = 1
     @Published var followupQuery: String = ""
@@ -86,12 +86,12 @@ final class CrawlerClient: ObservableObject {
                 isConnected = true
                 await loadAgeGateScript()
                 if !isCrawling {
-                    statusMessage = providerLabel(lang: .ru)
+                    statusMessage = providerLabel(lang: .saved)
                 }
             }
         } catch {
             isConnected = false
-            statusMessage = "Бэкенд не запущен (порт 8765)"
+            statusMessage = TargetLang.say("Бэкенд не запущен (порт 8765)", "The backend is not running (port 8765)")
         }
     }
 
@@ -117,11 +117,11 @@ final class CrawlerClient: ObservableObject {
                 isConnected = true
                 let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any]
                 if reply?["settings_saved"] as? Bool == false {
-                    pushLog("! Настройки действуют до перезапуска: Связка ключей их не сохранила")
+                    pushLog(TargetLang.say("! Настройки действуют до перезапуска: Связка ключей их не сохранила", "! The settings last until restart: Keychain did not save them"))
                 }
             }
         } catch {
-            pushLog("! Не удалось обновить конфиг: \(error.localizedDescription)")
+            pushLog(TargetLang.say("! Не удалось обновить настройки", "! The settings were not updated") + ": \(error.localizedDescription)")
         }
     }
 
@@ -222,7 +222,7 @@ final class CrawlerClient: ObservableObject {
 
     func cancelCrawl() {
         sendJSON(["action": "cancel"])
-        if isCrawling { statusMessage = providerLabel(lang: .ru) }
+        if isCrawling { statusMessage = providerLabel(lang: .saved) }
         isCrawling = false
         spiderEngine?.recallToNest()
     }
@@ -269,7 +269,7 @@ final class CrawlerClient: ObservableObject {
                     self?.isConnected = false
                     self?.isCrawling = false
                     self?.isAsking = false
-                    self?.statusMessage = "Ошибка связи: \(err.localizedDescription)"
+                    self?.statusMessage = TargetLang.say("Ошибка связи", "Connection error") + ": \(err.localizedDescription)"
                     self?.scheduleReconnect()
                 }
             }
@@ -292,7 +292,7 @@ final class CrawlerClient: ObservableObject {
                     self.isConnected = false
                     if self.isCrawling {
                         self.isCrawling = false
-                        self.statusMessage = "Соединение с бэкендом прервано"
+                        self.statusMessage = TargetLang.say("Соединение с бэкендом прервано", "The connection to the backend was lost")
                     }
                     self.scheduleReconnect()
                 }
