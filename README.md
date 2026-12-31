@@ -39,21 +39,21 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 ## Preview
 
 <div align="center">
-  <img src="docs/media/demo.gif" alt="AliSpi Launch Intro and Live Hunt Demo" width="900" />
+  <img src="docs/media/demo.gif" alt="AliSpi demo: launch, reading pages in the Hunt view, and the graph" width="900" />
   <br />
   <sub>
-    Silk Tension launch intro → live multilingual search → Knowledge Graph, Live Reader highlights &amp; Shadow Recluse spider overlay ·
-    <a href="docs/media/demo.mp4">Watch HD MP4 (30fps, 1280px)</a>
+    The spider reads real pages: its feet stand on words, and red threads lead to words from the query, then every find joins the graph ·
+    <a href="docs/media/demo.mp4">Watch HD MP4 (24fps, 1240px)</a>
   </sub>
 </div>
 
 <br />
 
-| Knowledge Graph & Live Reader | Translated List View & Filters |
+| Hunt: the spider reads real pages | The report every search ends with |
 | :---: | :---: |
-| <img src="docs/media/graph-and-reader.png" alt="AliSpi Knowledge Graph and Live Reader" width="460" /> | <img src="docs/media/list-view.png" alt="AliSpi List View with Spider Overlay" width="460" /> |
-| **Silk Tension Launch Intro** | **Options Popover (1–20 MP4, Swarm ×3, Browser Mode)** |
-| <img src="docs/media/launch-intro.png" alt="AliSpi Silk Tension Launch Intro" width="460" /> | <img src="docs/media/options-popover.png" alt="AliSpi Options Popover" width="460" /> |
+| <img src="docs/media/hunt.png" alt="The spider stands on words of a page about photosynthesis" width="460" /> | <img src="docs/media/report.png" alt="Report page: main points with sources" width="460" /> |
+| **Knowledge Graph & Live Reader** | **Options** |
+| <img src="docs/media/graph-and-reader.png" alt="Knowledge Graph and Live Reader" width="460" /> | <img src="docs/media/options-popover.png" alt="Options panel" width="460" /> |
 
 ---
 
@@ -74,8 +74,8 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 ### Native macOS Workspace & Spider Engine
 - **Hunt view:** found pages open live inside the window, while the spider marks matching passages and throws the finds into the collected list. The built-in browser keeps no cookies or history.
 - **Native macOS Window (`Hunt | Graph | List | Mini`):** Standard resizable macOS window with close, minimize, and full-screen controls, remembered window geometry, and Dock reopen. Closing the window keeps AliSpi in the Dock.
-- **Silk Tension Launch Intro:** Native startup animation where a 3-segment foot-planted spider sprints across suspended silver silk strands before unveiling the workspace, at up to 120fps on ProMotion displays (click to skip).
-- **Shadow Recluse Desktop Overlay:** Click-through (`ignoresMouseEvents = true`) 8-legged IK spider(s) crawling across real desktop windows with speed control (`1× / 2× / 4×`), **1 Spider / Swarm ×3**, cursor-following while idle, and continuous active roaming until every result and video finishes.
+- **Silk Tension Launch Intro:** Native startup animation where the spider sprints across silver silk strands before unveiling the workspace, at up to 120fps on ProMotion displays (click to skip).
+- **Desktop spider:** Click-through (`ignoresMouseEvents = true`) spider(s) drawn with thin lines and three-part legs, in seven colours, crawling across real desktop windows with speed control (`1× / 2× / 4×`), **1 Spider / Swarm ×3**, cursor-following while idle, and continuous active roaming until every result and video finishes.
 - **Knowledge Graph + Live Reader:**
   - **Left pane (`KnowledgeGraphView`):** Real-time constellation graph connecting `Query → Active Languages → Wave 1 / Wave 2 Sources` with live activity telemetry.
   - **Right pane (`LiveReaderView`):** Streams captured text from READMEs, transcripts, forums, and papers while a mini-spider snaps highlights onto key sentences.
