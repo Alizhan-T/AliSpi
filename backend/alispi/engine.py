@@ -360,6 +360,8 @@ class CrawlEngine:
             nonlocal opened
             opened += 1
             await progress.report("deeper", opened, MAX_PAGES, 3)
+            if not _may_open(Link(page.url, link.text, 0)):
+                return ""  # a short link that leads to a shop or a social network
             host = (urllib.parse.urlparse(page.url).hostname or "").removeprefix("www.")
             cand = RawCandidate(
                 id="ln-" + hashlib.md5(page.url.encode()).hexdigest()[:8], type="article", lang="EN", source=host, url=page.url,
@@ -380,7 +382,8 @@ class CrawlEngine:
         await progress.report("deeper", 0, MAX_PAGES, 3)
         why = await follow(list(hunt.pages.values()), knowledge, hunt.queries, hunt.visitor, _take, _may_open, hunt.seen)
         if why == "nothing" and len(knowledge.gains) < 6:  # few links on these sites: ask the search about the largest topics instead
-            for topic in [t for t in hunt.topics if t.id not in hunt.controls.unwanted][:3]:
+            wanted = [t for t in hunt.topics if t.id not in hunt.controls.unwanted]
+            for topic in sorted(wanted, key=lambda t: len(t.key) < 2)[:3]:  # "event horizon" leads further than "star"
                 await self._look_closer(client, translator, req, send, hunt, topic.name, 3)
         log.info("Deeper: %s pages, gains %s, stopped: %s", opened, [round(g, 2) for g in knowledge.gains], why)
         said = {
@@ -405,7 +408,7 @@ class CrawlEngine:
                 return
             await send({
                 "event": "map",
-                "topics": [{"id": t.id, "name": t.name, "ids": t.ids, "sites": t.sites} for t in hunt.topics if t.id not in hunt.controls.unwanted],
+                "topics": [{"id": t.id, "name": t.name, "ids": t.ids, "sites": t.sites, "says": t.says, "source": t.source} for t in hunt.topics if t.id not in hunt.controls.unwanted],
             })
 
     async def _topics(self, translator: TranslatorSynthesizer, req: CrawlRequest, hunt: _Hunt) -> list[mindmap.Topic]:
@@ -415,6 +418,8 @@ class CrawlEngine:
         # Topics are named by the pages in the reader's language; without enough of them, by the largest group
         lead = own if len(groups.get(own, [])) >= 3 else max(groups, key=lambda code: len(groups[code]), default=own)
         found = await asyncio.to_thread(mindmap.topics, groups.get(lead, []), hunt.queries, lead, [t.id for t in hunt.topics])
+
+        technical = classify(hunt.queries).technical
 
         async def _named(name: str, lang: str) -> str:
             if (name, lang) not in hunt.names:
@@ -428,9 +433,12 @@ class CrawlEngine:
                     if other != topic.name:
                         topic.ids += [i for i in mindmap.pages_about(other, pages, hunt.queries) if i not in topic.ids]
             topic.ids += [i for i in mindmap.pages_about(topic.name, [r for r in results if r.type == "video"], hunt.queries) if i not in topic.ids]
-            if lead != own:
+            if lead != own and not technical:  # await and async are names, not words
                 name = await _named(topic.name, own)
                 topic.name = name[:1].upper() + name[1:]
+        taken: set[str] = set()
+        for topic in found:
+            await asyncio.to_thread(mindmap.explain, topic, results, hunt.queries, req.target_lang, taken)
         return found
 
     async def _extract_videos_from_articles(

@@ -40,6 +40,10 @@
     setTimeout(() => { button.textContent = label; }, 1600);
   });
 
+  // Inside AliSpi the page opens at the passage the find was taken for
+  const app = window.webkit?.messageHandlers?.alispi;
+  if (app) for (const link of $('a[data-passage]')) link.addEventListener('click', () => app.postMessage({ url: link.href, passage: link.dataset.passage }));
+
   // A link from the main points may lead to a find that the filter has hidden
   for (const ref of $('.ref, table a')) ref.addEventListener('click', () => {
     filters.forEach(b => b.setAttribute('aria-pressed', 'false')); input.value = ''; show();

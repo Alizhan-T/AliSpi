@@ -38,6 +38,8 @@ class Topic:
     ids: list[str]
     sites: int
     key: tuple[str, ...] = ()  # beginnings of its words, the same for every form of the name
+    says: str = ""  # one sentence about it from a page
+    source: str = ""  # the id of that page
 
     @property
     def id(self) -> str:
@@ -131,7 +133,7 @@ def _phrases(text: str) -> list[tuple[str, float]]:
             name = re.sub(r"[*_`]|\[\d+\]|^\s*(?:шаг|этап|step)?\s*(?:\d+|[IVX]+)[.):]\s*", "", heading[1], flags=re.I).strip(" .:—–-?!«»\"")
             name = re.split(r"\s[—–|-]\s|: |\(|\?", name)[0].strip()
             words = _WORD.findall(name)
-            meaning = [w for w in words if w.lower() not in _LINK_WORDS]
+            meaning = [w for w in words if w.lower() not in _LINK_WORDS] if words and words[0].lower() not in _LINK_WORDS else []
             if (
                 1 <= len(meaning) <= 3 and 4 <= len(name) <= 36 and not _EMPTY_HEADING.search(name) and not re.search(r"\d", name)
                 and all(_part(w) for w in meaning) and _part(meaning[-1]) == "noun" and meaning[0].lower() not in _WEAK
@@ -201,7 +203,7 @@ def topics(results: list[CrawlResult], queries: list[str], lang: str, earlier: l
     used: list[set[str]] = []
     for _, key, phrase in scored:
         own = {k for k in key if not _is_asked(k)}
-        if any(own & taken for taken in used):
+        if any(a.startswith(b) or b.startswith(a) for taken in used for a in own for b in taken):
             continue
         ids = _mentions(key, texts, _is_asked)
         if not ids:
@@ -238,6 +240,26 @@ def pages_about(name: str, results: list[CrawlResult], queries: list[str]) -> li
     asked = {s for q in queries for s in _key(q)}
     key = _key(name)
     return _mentions(key, {r.id: page_of(r) for r in results}, lambda stem: stem in asked) if key else []
+
+
+def explain(topic: Topic, results: list[CrawlResult], queries: list[str], lang: str, taken: set[str]) -> None:
+    """Finds a sentence that tells something about the topic by itself, in the reader's language."""
+    from .report import telling_sentences
+
+    key = _key(topic.name)
+    by_id = {r.id: r for r in results}
+    best = 0.0
+    for id_ in topic.ids[:8]:
+        for value, sentence in telling_sentences(by_id[id_], [*queries, topic.name], lang, 14_000) if id_ in by_id else ():
+            low = sentence.lower()
+            places = [m.start() for k in key[:1] for m in re.finditer(rf"\b{re.escape(k)}", low)]
+            if sentence in taken or not places or not all(re.search(rf"\b{re.escape(k)}", low) for k in key):
+                continue
+            value += 0.5 * (places[0] < 40)  # the sentence is about it, not only mentions it
+            if value > best:
+                best, topic.says, topic.source = value, sentence, id_
+    if topic.says:
+        taken.add(topic.says)
 
 
 def split_by_language(results: list[CrawlResult]) -> dict[str, list[CrawlResult]]:
