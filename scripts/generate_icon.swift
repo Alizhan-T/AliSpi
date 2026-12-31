@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 
 // Renders a crisp 1024x1024 macOS app icon for AliSpi:
-// Bold geometric letter "A" with a glowing dark portal inside, and a neon wireframe spider emerging out of it!
+// a bold letter "A" and the spider of the app on it, dark on the letter and silver outside.
 guard CommandLine.arguments.count >= 2 else {
     fputs("Usage: generate_icon.swift <output_png_path>\n", stderr)
     exit(1)
@@ -35,38 +35,13 @@ ctx.saveGState()
 ctx.addPath(cardPath)
 ctx.clip()
 
-// 1. Deep obsidian cyber gradient background
+// 1. Dark background
 let bgColors = [
     CGColor(red: 0.08, green: 0.10, blue: 0.17, alpha: 1.0),
     CGColor(red: 0.025, green: 0.032, blue: 0.065, alpha: 1.0),
 ] as CFArray
 if let grad = CGGradient(colorsSpace: cs, colors: bgColors, locations: [0.0, 1.0]) {
     ctx.drawLinearGradient(grad, start: CGPoint(x: 512, y: 940), end: CGPoint(x: 512, y: 80), options: [])
-}
-
-// 2. Subtle radial web behind the letter A
-let webCenter = CGPoint(x: 470, y: 495)
-ctx.setStrokeColor(CGColor(red: 0.13, green: 0.85, blue: 0.95, alpha: 0.11))
-ctx.setLineWidth(3)
-for r in [165.0, 290.0, 415.0] as [CGFloat] {
-    ctx.strokeEllipse(in: CGRect(x: webCenter.x - r, y: webCenter.y - r, width: r * 2, height: r * 2))
-}
-for i in 0..<8 {
-    let a = CGFloat(i) * (.pi / 4.0)
-    ctx.move(to: webCenter)
-    ctx.addLine(to: CGPoint(x: webCenter.x + cos(a) * 440, y: webCenter.y + sin(a) * 440))
-}
-ctx.strokePath()
-
-// 3. Soft neon pink portal glow radiating from inside the A's inner aperture
-let portalCenter = CGPoint(x: 470, y: 455)
-let portalGlowColors = [
-    CGColor(red: 1.0, green: 0.18, blue: 0.48, alpha: 0.42),
-    CGColor(red: 0.13, green: 0.85, blue: 0.95, alpha: 0.12),
-    CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0),
-] as CFArray
-if let aura = CGGradient(colorsSpace: cs, colors: portalGlowColors, locations: [0.0, 0.45, 1.0]) {
-    ctx.drawRadialGradient(aura, startCenter: portalCenter, startRadius: 15, endCenter: portalCenter, endRadius: 340, options: [])
 }
 
 // 4. Giant bold architectural letter "A" (high contrast, ultra-readable in Dock!)
@@ -111,122 +86,36 @@ if let lGrad = CGGradient(colorsSpace: cs, colors: letterColors, locations: [0.0
 }
 ctx.restoreGState()
 
-// Glowing inner portal core tucked cleanly under the A's crossbar (where the spider climbs OUT from!)
-let hatchCenter = CGPoint(x: 470, y: 342)
-ctx.setFillColor(CGColor(red: 0.02, green: 0.025, blue: 0.05, alpha: 0.94))
-ctx.fillEllipse(in: CGRect(x: hatchCenter.x - 58, y: hatchCenter.y - 36, width: 116, height: 72))
-ctx.setStrokeColor(CGColor(red: 1.0, green: 0.18, blue: 0.48, alpha: 0.9))
-ctx.setLineWidth(5)
-ctx.strokeEllipse(in: CGRect(x: hatchCenter.x - 58, y: hatchCenter.y - 36, width: 116, height: 72))
-
-// 5. Neon Wireframe Spider LITERALLY CRAWLING OUT OF THE LETTER "A" (angled up-right!)
-let neonPink = CGColor(red: 1.0, green: 0.18, blue: 0.48, alpha: 1.0)
-let neonCyan = CGColor(red: 0.13, green: 0.85, blue: 0.95, alpha: 1.0)
-let neonAmber = CGColor(red: 0.98, green: 0.76, blue: 0.18, alpha: 1.0)
-let white = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
-
-// Spider centered right as it emerges over the right leg & crossbar of "A"
-ctx.saveGState()
-ctx.translateBy(x: 590, y: 492)
-ctx.scaleBy(x: 0.84, y: 0.84)
-ctx.rotate(by: -0.58) // Angled boldly climbing out toward upper-right!
-
-// Drop shadow of spider over the letter "A"
-ctx.setShadow(offset: CGSize(width: 4, height: -10), blur: 18, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.75))
-
-// Silk dragline trailing from spider abdomen back into the A's inner portal!
-ctx.setStrokeColor(CGColor(red: 0.13, green: 0.85, blue: 0.95, alpha: 0.8))
-ctx.setLineWidth(6)
-ctx.setLineDash(phase: 0, lengths: [14, 14])
-ctx.move(to: CGPoint(x: 0, y: -130))
-ctx.addLine(to: CGPoint(x: 0, y: -260))
-ctx.strokePath()
-ctx.setLineDash(phase: 0, lengths: [])
-
-// 8 articulated wireframe spider legs gripping onto & reaching off the "A"
-let legs: [(hip: CGPoint, knee: CGPoint, foot: CGPoint)] = [
-    // Front pair (reaching forward/outward)
-    (CGPoint(x: -32, y: 44),  CGPoint(x: -145, y: 155), CGPoint(x: -215, y: 265)),
-    (CGPoint(x:  32, y: 44),  CGPoint(x:  145, y: 155), CGPoint(x:  215, y: 265)),
-    // Mid-front pair (gripping the A edges)
-    (CGPoint(x: -38, y: 16),  CGPoint(x: -185, y: 78),  CGPoint(x: -265, y: 15)),
-    (CGPoint(x:  38, y: 16),  CGPoint(x:  185, y: 78),  CGPoint(x:  265, y: 15)),
-    // Mid-rear pair
-    (CGPoint(x: -36, y: -14), CGPoint(x: -175, y: -48), CGPoint(x: -255, y: -145)),
-    (CGPoint(x:  36, y: -14), CGPoint(x:  175, y: -48), CGPoint(x:  255, y: -145)),
-    // Rear pair (pushing off the portal inside the A)
-    (CGPoint(x: -28, y: -42), CGPoint(x: -125, y: -145), CGPoint(x: -185, y: -245)),
-    (CGPoint(x:  28, y: -42), CGPoint(x:  125, y: -145), CGPoint(x:  185, y: -245)),
-]
-
-ctx.setLineCap(.round)
-ctx.setLineJoin(.round)
-
-for leg in legs {
-    // Neon outer glow
-    ctx.setStrokeColor(CGColor(red: 1.0, green: 0.18, blue: 0.48, alpha: 0.42))
-    ctx.setLineWidth(20)
-    ctx.move(to: leg.hip)
-    ctx.addLine(to: leg.knee)
-    ctx.addLine(to: leg.foot)
-    ctx.strokePath()
-
-    // Sharp hot-pink wireframe leg
-    ctx.setStrokeColor(neonPink)
-    ctx.setLineWidth(9)
-    ctx.move(to: leg.hip)
-    ctx.addLine(to: leg.knee)
-    ctx.addLine(to: leg.foot)
-    ctx.strokePath()
-
-    // White knee node
-    ctx.setFillColor(white)
-    ctx.fillEllipse(in: CGRect(x: leg.knee.x - 11, y: leg.knee.y - 11, width: 22, height: 22))
-
-    // Cyan tarsus tip node
-    ctx.setFillColor(neonCyan)
-    ctx.fillEllipse(in: CGRect(x: leg.foot.x - 9, y: leg.foot.y - 9, width: 18, height: 18))
+// The spider of the app: ink where it crosses the letter, silver outside of it
+let legs: [[CGPoint]] = [[CGPoint(x: 2.40, y: 6.40),CGPoint(x: 7.64, y: 41.56),CGPoint(x: 25.91, y: 54.96),CGPoint(x: 46.00, y: 57.00)],[CGPoint(x: -2.40, y: 6.40),CGPoint(x: -6.11, y: 41.76),CGPoint(x: -24.79, y: 50.49),CGPoint(x: -46.00, y: 47.00)],[CGPoint(x: 2.80, y: 3.40),CGPoint(x: 28.81, y: 26.97),CGPoint(x: 50.36, y: 23.18),CGPoint(x: 66.00, y: 9.00)],[CGPoint(x: -2.80, y: 3.40),CGPoint(x: -25.88, y: 29.84),CGPoint(x: -48.23, y: 29.81),CGPoint(x: -66.00, y: 19.00)],[CGPoint(x: 2.60, y: 0.20),CGPoint(x: 36.08, y: 12.14),CGPoint(x: 53.84, y: -0.65),CGPoint(x: 62.00, y: -21.00)],[CGPoint(x: -2.60, y: 0.20),CGPoint(x: -37.92, y: 4.25),CGPoint(x: -55.24, y: -10.91),CGPoint(x: -62.00, y: -31.00)],[CGPoint(x: 1.60, y: -2.40),CGPoint(x: 36.62, y: -22.74),CGPoint(x: 44.51, y: -48.00),CGPoint(x: 41.00, y: -71.00)],[CGPoint(x: -1.60, y: -2.40),CGPoint(x: -40.44, y: -13.88),CGPoint(x: -47.14, y: -37.10),CGPoint(x: -41.00, y: -61.00)]]
+func outline(_ half: [(CGFloat, CGFloat)]) -> CGPath {
+    let p = CGMutablePath()
+    p.addLines(between: half.map { CGPoint(x: -$0.1, y: $0.0) } + half.reversed().map { CGPoint(x: $0.1, y: $0.0) })
+    p.closeSubpath()
+    return p
 }
-
-// Wireframe diamond abdomen
-let abd = CGMutablePath()
-abd.move(to: CGPoint(x: 0, y: 12))
-abd.addLine(to: CGPoint(x: -54, y: -66))
-abd.addLine(to: CGPoint(x: 0, y: -158))
-abd.addLine(to: CGPoint(x: 54, y: -66))
-abd.closeSubpath()
-
-ctx.setFillColor(CGColor(red: 0.04, green: 0.05, blue: 0.10, alpha: 0.96))
-ctx.addPath(abd)
-ctx.fillPath()
-ctx.setStrokeColor(neonPink)
-ctx.setLineWidth(11)
-ctx.addPath(abd)
-ctx.strokePath()
-
-// Amber cyber spine
-ctx.setStrokeColor(neonAmber)
-ctx.setLineWidth(7)
-ctx.move(to: CGPoint(x: 0, y: -130))
-ctx.addLine(to: CGPoint(x: 0, y: 78))
-ctx.strokePath()
-
-// Wireframe head
-let headRect = CGRect(x: -46, y: 12, width: 92, height: 86)
-ctx.setFillColor(CGColor(red: 0.05, green: 0.07, blue: 0.12, alpha: 0.98))
-ctx.fillEllipse(in: headRect)
-ctx.setStrokeColor(neonPink)
-ctx.setLineWidth(10)
-ctx.strokeEllipse(in: headRect)
-
-// 4 glowing spider eyes
-for (ex, ey, r) in [(-18.0, 74.0, 10.0), (18.0, 74.0, 10.0), (-34.0, 60.0, 6.5), (34.0, 60.0, 6.5)] as [(CGFloat, CGFloat, CGFloat)] {
-    ctx.setFillColor(CGColor(red: 0.13, green: 0.85, blue: 0.95, alpha: 0.5))
-    ctx.fillEllipse(in: CGRect(x: ex - r * 1.9, y: ey - r * 1.9, width: r * 3.8, height: r * 3.8))
-    ctx.setFillColor(white)
-    ctx.fillEllipse(in: CGRect(x: ex - r, y: ey - r, width: r * 2, height: r * 2))
+let red = CGColor(red: 0.90, green: 0.10, blue: 0.24, alpha: 1)
+func drawSpider(_ ink: CGColor, _ shell: CGColor) {
+    ctx.saveGState()
+    ctx.translateBy(x: 585, y: 505); ctx.rotate(by: -0.5); ctx.scaleBy(x: 4.3, y: 4.3)
+    ctx.setLineCap(.round); ctx.setLineJoin(.round); ctx.setStrokeColor(ink); ctx.setLineWidth(3.0)
+    for l in legs { ctx.addLines(between: l); ctx.strokePath() }
+    ctx.setLineWidth(2.6 * 0.8)
+    for side in [-1.0, 1.0] as [CGFloat] { ctx.addLines(between: [CGPoint(x: side * 1.7, y: 9.4), CGPoint(x: side * 3.2, y: 13.6), CGPoint(x: side * 1.5, y: 17)]); ctx.strokePath() }
+    ctx.setFillColor(red)
+    for l in legs { for (p, r) in [(l[1], 2.5), (l[2], 2.2), (l[3], 1.9)] as [(CGPoint, CGFloat)] { ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)) } }
+    ctx.setLineJoin(.miter)
+    for half in [[(-3.2, 1.4), (-8, 5.0), (-15.5, 5.8), (-29, 0)], [(10, 2.1), (5.2, 4.2), (-0.6, 3.6), (-3.2, 1.4)]] as [[(CGFloat, CGFloat)]] {
+        ctx.addPath(outline(half)); ctx.setFillColor(shell); ctx.setStrokeColor(ink); ctx.setLineWidth(1.5); ctx.drawPath(using: .fillStroke)
+    }
+    ctx.setFillColor(red); ctx.addPath(outline([(-7.4, 0), (-11.2, 2.3), (-13.4, 0.9), (-16.6, 2.3), (-22.6, 0)])); ctx.fillPath()
+    ctx.restoreGState()
 }
-
+let ink = CGColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 1), silver = CGColor(red: 0.84, green: 0.89, blue: 0.97, alpha: 1)
+drawSpider(silver, ink)
+ctx.saveGState(); ctx.addPath(aPath); ctx.clip(using: .evenOdd); 
+ctx.setFillColor(CGColor(red: 0.95, green: 0.97, blue: 1, alpha: 1)); ctx.fill(rect)
+drawSpider(ink, ink)
 ctx.restoreGState()
 ctx.restoreGState()
 

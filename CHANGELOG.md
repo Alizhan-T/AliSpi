@@ -2,13 +2,9 @@
 
 ## 0.4.1
 
-- **One spider everywhere:** thin straight lines, a dot on every joint and a narrow body with a red mark. It replaces the different spiders of the Hunt view, the graph, the reader, the desktop, the intro and the report, stays sharp on light and dark pages and keeps all seven colours.
-- **You can see it read:** in the Hunt view the feet stand on words and frame them. Words from your query turn red, and red threads lead to them from the spider.
-- A page that only asks to prove being human is no longer "read": the saved text is shown instead. Pages you open yourself are left as they are.
+Includes everything planned for 0.4.0, which was not released on its own.
 
-> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
-
-## 0.4.0
+**The report**
 
 - **A report instead of a pile of files:** every search ends with one page, `Open me.html`. It has the main points with a link to where each came from, a search box, filters and a PDF button, and it works offline. The new **Open report** button opens it.
 - **Projects:** stars, licence in plain words, last change, whether the project is alive or abandoned, install commands and the keys it needs. The description and the code are saved next to it; AliSpi never runs that code. Saving code can be turned off in Options.
@@ -17,6 +13,13 @@
 - **New folder layout** with plain names: Projects, Articles, Papers, Videos, Data. The `.webloc` files are gone.
 - One page is no longer found twice when its address is written in two ways.
 - Far fewer requests to the translator. If it still refuses, your own language model takes over when you have added a key, and the report says so when some texts stay untranslated.
+
+**The spider**
+
+- **One spider everywhere:** thin straight lines, a dot on every joint and a narrow body with a red mark. It replaces the different spiders of the Hunt view, the graph, the reader, the desktop, the intro and the report, stays sharp on light and dark pages and keeps all seven colours.
+- **You can see it read:** in the Hunt view the feet stand on words and frame them. Words from your query turn red, and red threads lead to them from the spider.
+- A page that only asks to prove being human is no longer "read": the saved text is shown instead. Pages you open yourself are left as they are.
+- **A new icon** with the same spider on the letter A.
 
 > Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
 
