@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from functools import lru_cache
 
 from .models import RawCandidate
+from .safety import has_adult_intent
 
 AUTO_LANGUAGE = "AUTO"
 
@@ -213,7 +214,7 @@ def _pattern(word: str) -> re.Pattern[str]:
 def names_subject(query: str, text: str) -> float:
     """The share of the query's essential words the text has, from 0 to 1. Without such words nothing is demanded."""
     needed = essentials(query)
-    if not needed:
+    if not needed or has_adult_intent(query):  # adult sites name their pages by anything but the subject
         return 1.0
     low = text.lower().replace("ё", "е")
     lemmas: set[str] = set()
@@ -227,8 +228,8 @@ def names_subject(query: str, text: str) -> float:
         root = re.sub(r"(?:ик|ек|ок)$", "", word)  # котик -> кот, котята
         if word in lemmas or root in lemmas or any(word in same and same & lemmas for same in _SAME):
             return True
-        if len(word) >= 6:
-            return any(other.startswith(word[: len(word) - 2]) for other in lemmas)
+        if len(word) >= 5:
+            return any(other.startswith(word[: max(5, len(word) - 2)]) for other in lemmas)
         return root != word and any(re.fullmatch(rf"{root}(?:ик|ят|ен|енок|яра)\w*", other) for other in lemmas)
 
     return sum(_has(w) for w in needed) / len(needed)
@@ -238,15 +239,18 @@ def on_topic(cand: RawCandidate, queries: Iterable[str]) -> float:
     return max((names_subject(q, f"{cand.title} {cand.snippet}") for q in queries), default=1.0)
 
 
+def is_named(cand: RawCandidate, queries: Iterable[str]) -> bool:
+    """Whether the title itself says what the video is about. Descriptions are full of other names, so the rest are only spare ones."""
+    return any(names_subject(q, cand.title) >= 0.5 for q in queries)
+
+
 def is_relevant(cand: RawCandidate, queries: dict[str, str], allowed_langs: set[str]) -> bool:
     lang = detect_lang(cand.title)
     if lang != "EN" and lang not in allowed_langs:
         return False
     text = f"{cand.title} {cand.snippet}"
-    # Descriptions of videos are full of other names: the title has to say what it is about
-    named = cand.title if cand.type == "video" else text
     for query in queries.values():
         needed = 0.5 if len(query_stems(query)) <= 2 else 0.34
-        if coverage(query, text) >= needed and names_subject(query, named) >= 0.5:
+        if coverage(query, text) >= needed and names_subject(query, text) >= 0.5:
             return True
     return False

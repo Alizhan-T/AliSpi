@@ -60,7 +60,19 @@ struct ReaderPassage {
 final class ReaderSpider: ObservableObject {
     /// Until the last word is reached
     @Published private(set) var isReading = false
+    /// On the way to the next page in the list and back with it
+    @Published private(set) var isFetching = false
     private(set) var passage = ReaderPassage()
+
+    private enum Errand { case down, tie, up }
+    private var errand = Errand.down
+    private var errandT: CGFloat = 0
+    private var row = CGRect.zero  // the page in the list, in the coordinates of the text
+    private var card = CGRect.zero  // its title on the way up
+    private var cardTitle = ""
+    private var cardTilt: CGFloat = 0
+    private var brought: (() -> Void)?
+
     private var pace: CGFloat = 135
     private var rest: CGFloat = 0
     private var rig = PredSpiderRig(pos: CGPoint(x: 60, y: -40), heading: .pi / 2, scale: 0.66)
@@ -70,8 +82,76 @@ final class ReaderSpider: ObservableObject {
     private var sec: Double = 0
     private var done: CGFloat = 0  // the line the spider has reached
 
+    /// Goes to a row of the list, ties it and drags it up; `then` is called when it is at the top.
+    func fetch(_ row: CGRect, title: String, then: @escaping () -> Void) {
+        self.row = row
+        cardTitle = title
+        brought = then
+        errand = .down
+        errandT = 0
+        cardTilt = 0
+        card = CGRect(x: row.minX, y: row.minY, width: min(row.width, 300), height: 25)
+        rig.setFootholds([])
+        isFetching = true
+    }
+
+    private func runErrand(dt: CGFloat) {
+        errandT += dt
+        rig.probe = 0.3
+        switch errand {
+        case .down:
+            if rig.moveTo(row.minX + min(150, row.width * 0.5), row.midY, maxSpeed: 360, dt: dt, sec: sec) < 12 || errandT > 5 { errand = .tie; errandT = 0 }
+        case .tie:
+            rig.moveTo(rig.pos.x, rig.pos.y, maxSpeed: 60, dt: dt, sec: sec, zTarget: 0.08, lookAt: CGPoint(x: row.minX + 60, y: 0))
+            if errandT > 0.5 { errand = .up; errandT = 0 }
+        case .up:
+            let left = rig.moveTo(70, 8, maxSpeed: 300 * min(1, 0.3 + errandT * 1.6), dt: dt, sec: sec)
+            // The card hangs on the thread below the spider and catches up with it
+            let goal = CGPoint(x: max(0, rig.pos.x - card.width * 0.4), y: rig.pos.y + 34)
+            let pull = min(1, dt * 6)
+            card.origin.x += (goal.x - card.minX) * pull
+            card.origin.y += (goal.y - card.minY) * pull
+            cardTilt += (max(-0.10, min(0.10, rig.vel.x / 1800)) + CGFloat(sin(sec * 9)) * 0.015 - cardTilt) * min(1, dt * 8)
+            if left < 14 || errandT > 5 {
+                isFetching = false
+                let done = brought
+                brought = nil
+                DispatchQueue.main.async { done?() }
+            }
+        }
+    }
+
+    private func drawErrand(_ context: inout GraphicsContext, style: SpiderStyle) {
+        let tail = PredSpiderRig.l2w(rig.pos, rig.heading, -27 * rig.scale, 0)
+        switch errand {
+        case .down: break
+        case .tie:
+            Silk.net(context: &context, over: row.insetBy(dx: -4, dy: -2), done: min(1, errandT / 0.45), color: style.line(onLight: false).opacity(0.7), edge: .black.opacity(0.4))
+        case .up:
+            let anchors = [CGPoint(x: card.minX + 6, y: card.minY), CGPoint(x: card.midX, y: card.minY), CGPoint(x: card.maxX - 6, y: card.minY)]
+            context.drawLayer { layer in
+                layer.translateBy(x: card.midX, y: card.midY)
+                layer.rotate(by: .radians(Double(cardTilt)))
+                let box = CGRect(x: -card.width / 2, y: -card.height / 2, width: card.width, height: card.height)
+                let shape = Path(roundedRect: box, cornerRadius: 6)
+                layer.drawLayer { below in
+                    below.addFilter(.shadow(color: .black.opacity(0.6), radius: 9, y: 5))
+                    below.fill(shape, with: .color(Color(red: 0.13, green: 0.145, blue: 0.19)))
+                }
+                layer.stroke(shape, with: .color(style.accent), lineWidth: 1.2)
+                layer.clip(to: shape)
+                layer.draw(Text(cardTitle).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white), at: CGPoint(x: box.minX + 9, y: 0), anchor: .leading)
+            }
+            for p in anchors {
+                Silk.thread(context: &context, from: tail, to: p, sag: 2, color: style.accent.opacity(0.9), edge: .black.opacity(0.4), width: 1.1)
+            }
+        }
+    }
+
     func read(_ passage: ReaderPassage) {
         self.passage = passage
+        isFetching = false
+        brought = nil
         rig.setFootholds(passage.words.map { Foothold(rect: $0.rect, wanted: $0.wanted) })
         stop = 0
         done = 0
@@ -91,8 +171,10 @@ final class ReaderSpider: ObservableObject {
     func step(now: TimeInterval) {
         let dt = CGFloat(min(0.04, max(0.001, now - lastTick)))
         defer { lastTick = now }
-        guard lastTick > 0, !stops.isEmpty else { return }
+        guard lastTick > 0 else { return }
         sec += Double(dt)
+        if isFetching { return runErrand(dt: dt) }
+        guard !stops.isEmpty else { return }
         rig.probe = 0.6
         let goal = stops[min(stop, stops.count - 1)]
         let left = rig.moveTo(goal.x, goal.y, maxSpeed: rig.pos.y < 0 ? 320 : pace, dt: dt, sec: sec)
@@ -124,6 +206,7 @@ final class ReaderSpider: ObservableObject {
             let grown = box.height / (word.rect.height + 4)
             layer.draw(label(word, size: ReaderPassage.size * grown), at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
         }
+        if isFetching { drawErrand(&context, style: style) }
         rig.draw(context: &context, sec: sec, surface: .dark, style: style)
     }
 

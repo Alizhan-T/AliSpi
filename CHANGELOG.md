@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.3
+
+- **Videos are found again when their title does not repeat the query.** 0.5.2 dropped them; now they only come after those that name the subject.
+- **Live Reader:** when the spider has read a page, it goes down to the list, ties the next one and drags it up to read. It goes on until every page is read, also after the search.
+- The list shows what is next and what is already read.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.5.2
 
 The search was checked with real queries on live sites, and what did not fit was fixed.

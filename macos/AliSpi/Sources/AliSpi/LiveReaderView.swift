@@ -11,9 +11,11 @@ struct LiveReaderView: View {
     @State private var shown: LiveReadingSnapshot?
     @State private var shownSince = Date.distantPast
     @State private var seen: Set<String> = []
+    @State private var rows: [String: CGRect] = [:]  // where the pages of the list are
     @State private var laidOut = ""  // what the spider is reading now
     @State private var width: CGFloat = 0
     @State private var room: CGFloat = 0
+    @State private var panel: CGFloat = 0
     @State private var textHeight: CGFloat = 0
 
     private var ru: Bool { targetLang == .ru }
@@ -38,9 +40,12 @@ struct LiveReaderView: View {
                     }
                     passage(in: geo.size)
                 }
+                .coordinateSpace(name: "reader")
+                .onPreferenceChange(RowPlaces.self) { rows = $0 }
                 .onChange(of: geo.size, initial: true) { _, size in
                     width = size.width - 32
                     room = max(120, size.height * 0.56)
+                    panel = size.height
                     layOut()
                 }
             }
@@ -55,21 +60,30 @@ struct LiveReaderView: View {
         .onChange(of: client.activeReading) { _, snap in
             if snap == nil || !client.isCrawling || snap?.id == client.pickedReading || shown == nil { show(snap) }
         }
-        .task(id: client.isCrawling) {
-            // Pages come faster than anyone reads: each stays long enough to be followed
-            while client.isCrawling && !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                let stay: TimeInterval = shown?.id == client.pickedReading ? 20 : spider.isReading ? 14 : 1.2
-                guard Date().timeIntervalSince(shownSince) > stay else { continue }
-                if let next = client.activeReading, !seen.contains(next.id) {
-                    show(next)
-                } else if let missed = client.results.first(where: { !seen.contains($0.id) && $0.type != .video }) {
-                    client.focusReading(on: missed)  // nothing new yet: a page that went by too fast
-                    show(client.activeReading)
-                }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                goOn()
             }
         }
     }
+
+    /// When a page is read to the end, the spider goes for the next one by itself.
+    private func goOn() {
+        guard let shown, !spider.isReading, !spider.isFetching else { return }
+        let stay: TimeInterval = shown.id == client.pickedReading ? 20 : 0.6
+        guard Date().timeIntervalSince(shownSince) > stay, let next = waiting.first else { return }
+        let bring = {
+            client.focusReading(on: next)
+            show(client.activeReading)
+        }
+        // The canvas starts 16 to the left of the text and 2 above it
+        guard let place = rows[next.id]?.offsetBy(dx: -16, dy: -2), place.minY > textHeight - 10, place.maxY < panel - 4 else { return bring() }
+        spider.fetch(place, title: next.translatedTitle, then: bring)
+    }
+
+    /// Pages not read here yet. Videos have nothing to read.
+    private var waiting: [CrawlResultItem] { client.results.filter { !seen.contains($0.id) && $0.type != .video } }
 
     private func show(_ snap: LiveReadingSnapshot?) {
         guard snap != shown else { return }
@@ -91,16 +105,15 @@ struct LiveReaderView: View {
 
     private func passage(in size: CGSize) -> some View {
         // Taller than the text: the legs reach out of it
-        TimelineView(.animation(minimumInterval: 1 / 45, paused: !spider.isReading || shown == nil)) { timeline in
+        TimelineView(.animation(minimumInterval: 1 / 45, paused: !(spider.isReading || spider.isFetching) || shown == nil)) { timeline in
             Canvas { context, _ in
                 guard shown != nil else { return }
-                if spider.isReading { spider.step(now: timeline.date.timeIntervalSinceReferenceDate) }
+                if spider.isReading || spider.isFetching { spider.step(now: timeline.date.timeIntervalSinceReferenceDate) }
                 context.translateBy(x: 16, y: 2)
                 spider.draw(&context, style: engine.style)
             }
         }
-        .id(shown?.id)
-        .frame(width: size.width, height: min(size.height, textHeight + 56))
+        .frame(width: size.width, height: size.height)
         .allowsHitTesting(false)
         .accessibilityElement()
         .accessibilityLabel(shown?.excerpt ?? "")
@@ -145,17 +158,13 @@ struct LiveReaderView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if shown == nil { welcome }
+                let next = waiting
+                let read = client.results.filter { seen.contains($0.id) && $0.id != shown?.id }
+                let videos = client.results.filter { !seen.contains($0.id) && $0.type == .video }
+                list(ru ? "Дальше" : "Next", next)
                 answers
-                let earlier = client.results.filter { $0.id != shown?.id }
-                if !earlier.isEmpty {
-                    Text(ru ? "Прочитано: \(client.results.count)" : "Read: \(client.results.count)")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(.top, 2)
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(earlier) { item in row(item) }
-                    }
-                }
+                list(ru ? "Прочитано" : "Read", read, isRead: true)
+                list(ru ? "Видео" : "Videos", videos)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -163,10 +172,27 @@ struct LiveReaderView: View {
         .overlay(alignment: .top) { if shown != nil { Divider().overlay(Color.white.opacity(0.08)) } }
     }
 
-    private func row(_ item: CrawlResultItem) -> some View {
+    @ViewBuilder
+    private func list(_ title: String, _ items: [CrawlResultItem], isRead: Bool = false) -> some View {
+        if !items.isEmpty {
+            Text("\(title): \(items.count)")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(items) { item in row(item, isRead: isRead) }
+            }
+        }
+    }
+
+    private func row(_ item: CrawlResultItem, isRead: Bool) -> some View {
         Button { client.pickReading(item) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 9) {
-                Circle().fill(engine.colorFor(item.type)).frame(width: 6, height: 6)
+                if isRead {
+                    Image(systemName: "checkmark").font(.system(size: 8.5, weight: .bold)).foregroundStyle(engine.colorFor(item.type)).frame(width: 8)
+                } else {
+                    Circle().fill(engine.colorFor(item.type)).frame(width: 6, height: 6).frame(width: 8)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.translatedTitle)
                         .font(.system(size: 12.5, weight: .medium))
@@ -185,6 +211,9 @@ struct LiveReaderView: View {
         }
         .buttonStyle(.plain)
         .help(item.source)
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: RowPlaces.self, value: isRead ? [:] : [item.id: geo.frame(in: .named("reader"))])
+        })
     }
 
     private var welcome: some View {
@@ -256,4 +285,9 @@ struct LiveReaderView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
+}
+
+private struct RowPlaces: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
 }

@@ -22,7 +22,7 @@ from .deeper import MAX_PAGES, Knowledge, Link, Page, Visitor, beginning, follow
 from .enrich import enrich_results, read_whole
 from .exporter import export_crawl_to_folder, site_of
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
-from .relevance import detect_lang, in_language, is_relevant, on_topic, resolve_languages, score, subject
+from .relevance import detect_lang, in_language, is_named, is_relevant, on_topic, resolve_languages, score, subject
 from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt, fetch_page_videos, refuse_local, silent_hosts
@@ -582,7 +582,7 @@ class CrawlEngine:
             order.setdefault(cand.url, turn.get(site, 0))
             turn[site] = turn.get(site, 0) + 1
         unique = list({c.url: c for c in found}.values())
-        return sorted(unique, key=lambda c: order[c.url])[:MAX_OTHER_VIDEOS]
+        return sorted(unique, key=lambda c: (not is_named(c, expanded.values()), order[c.url]))[:MAX_OTHER_VIDEOS]
 
     async def _run_browser(
         self,
@@ -877,7 +877,9 @@ class CrawlEngine:
                 relevant = full or relevant
                 # Everyday topics read best in the user's own language; technical ones are often better in English
                 bonus = 0.5 if topic.everyday else 0.0
-                relevant.sort(key=lambda c: score(c, expanded) + bonus * (detect_lang(c.title) == own_lang), reverse=True)
+                relevant.sort(
+                    key=lambda c: (c.type != "video" or is_named(c, about.values()), score(c, expanded) + bonus * (detect_lang(c.title) == own_lang)), reverse=True
+                )
                 if mixed and (topic.everyday or topic.studying) and relevant and relevant[0].type == "video":
                     relevant = relevant[:video_cap]
                 if relevant:

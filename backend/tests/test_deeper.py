@@ -14,7 +14,7 @@ from alispi.engine import Controls, CrawlEngine
 from alispi.enrich import read_whole
 from alispi.exporter import export_crawl_to_folder
 from alispi.models import CrawlRequest, CrawlResult, RawCandidate
-from alispi.relevance import essentials, is_relevant, tidy_title
+from alispi.relevance import essentials, is_named, is_relevant, tidy_title
 from alispi.translator import TranslatorSynthesizer
 
 FIRST = "https://s.example/post/story"
@@ -262,3 +262,11 @@ def test_a_site_that_does_not_answer_is_left_at_once(monkeypatch, tmp_path):
     videos = [_result(f"v{i}", "x", "video").model_copy(update={"url": f"https://www.youtube.com/watch?v={i}"}) for i in range(9)]
     asyncio.run(export_crawl_to_folder(tmp_path, "q", "ru", {"RU": "q"}, "s", videos, max_video_downloads=3))
     assert len(tried) <= 3
+
+
+def test_a_video_with_another_title_is_a_spare_one_and_not_lost():
+    asked = {"RU": "фильмы про космос"}
+    video = _page("Интерстеллар: полная версия", "Фильм про космос смотреть онлайн").model_copy(update={"type": "video"})
+    named = _page("Лучшие фильмы про космос").model_copy(update={"type": "video"})
+    assert is_relevant(video, asked, {"RU"})
+    assert is_named(named, asked.values()) and not is_named(video, asked.values())
