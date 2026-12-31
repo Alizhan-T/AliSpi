@@ -43,7 +43,7 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required â€
   <br />
   <sub>
     The spider reads real pages: its feet stand on words, and red threads lead to words from the query, then every find joins the graph Â·
-    <a href="docs/media/demo.mp4">Watch HD MP4 (24fps, 1240px)</a>
+    <a href="docs/media/demo.mp4">Watch HD MP4 (1240px)</a>
   </sub>
 </div>
 

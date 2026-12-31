@@ -138,7 +138,9 @@ final class ReportController: NSObject, ObservableObject, WKNavigationDelegate, 
 
     /// Finds the paragraph that shares the most words with the passage, brings it to the middle and marks it.
     private func showPassage() {
-        let words = Array(Set(passage.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 3 }).prefix(60))
+        var known: Set<String> = []
+        let all = passage.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let words = Array(all.filter { $0.count > 3 && known.insert($0).inserted }.prefix(60))
         guard words.count > 2, let page = webView.url, let list = (try? JSONEncoder().encode(words)).flatMap({ String(data: $0, encoding: .utf8) }) else { return }
         let js = """
         (() => {
@@ -149,7 +151,7 @@ final class ReportController: NSObject, ObservableObject, WKNavigationDelegate, 
             const r = el.getBoundingClientRect();
             if (r.width < 100 || r.height < 12 || r.height > 900) continue;
             const text = el.innerText.toLowerCase();
-            const hits = words.filter(w => text.includes(w)).length - text.length / 4000;
+            const hits = words.reduce((n, w, i) => n + (text.includes(w) ? (i < 10 ? 3 : 1) : 0), 0) - text.length / 4000;  // the beginning says more
             if (hits > most) { most = hits; best = el; }
           }
           if (!best || most < Math.max(2, words.length * 0.25)) return false;
