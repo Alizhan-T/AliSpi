@@ -84,6 +84,7 @@ dt { color: var(--soft); } dd { margin: 0; }
 pre, code { font: 15px/1.5 ui-monospace, Menlo, monospace; }
 pre { margin: 0; white-space: pre-wrap; }
 .install, .cite { display: flex; gap: 16px; align-items: start; justify-content: space-between; margin: 0 0 14px; padding: 12px 14px; background: var(--sheet); border-left: 3px solid var(--tone); }
+.care { margin: -6px 0 14px; font-size: 0.9em; }
 .cite { display: grid; grid-template-columns: 52px 1fr auto; font-size: 16px; }
 .cite p { margin: 0; }
 .copy { flex: none; color: var(--tone); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }

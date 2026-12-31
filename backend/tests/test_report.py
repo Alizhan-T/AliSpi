@@ -12,6 +12,7 @@ from alispi import enrich, report
 from alispi.config import RuntimeConfig
 from alispi.engine import same_page
 from alispi.models import CrawlResult
+from alispi.sources.fetcher import refuse_local
 
 
 def _result(kind: str, title: str, text: str, url: str, **extra) -> CrawlResult:
@@ -154,3 +155,54 @@ def test_project_card_reads_well(tmp_path):
     r.query, r.expanded = "фотосинтез open source github", {}
     assert "3 звезды на GitHub" in report.build(r) and "**" not in report.build(r).split("<body>")[1].split("<script>")[0]
     assert report.main_points(r) == []
+
+
+def test_stop_ends_the_saving_too(tmp_path):
+    async def _slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        return httpx.Response(200, content=b"PK\x03\x04code")
+
+    async def _run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_slow)) as client:
+            find = _result("github", "a/b", "", "https://github.com/a/b", pushed_at="2026-01-01T00:00:00Z", size_kb=1)
+            folders = {k: tmp_path / k for k in ("github", "paper", "article", "images")}
+            saving = asyncio.create_task(enrich.enrich_results(client, RuntimeConfig(), [find], {find.id: "b"}, folders))
+            await asyncio.sleep(0.05)
+            saving.cancel()
+            await asyncio.gather(saving, return_exceptions=True)
+            await asyncio.sleep(1)
+
+    asyncio.run(_run())
+    assert not list(tmp_path.rglob("*.zip"))
+
+
+def test_pages_cannot_send_us_to_local_addresses():
+    asked: list[str] = []
+
+    def _site(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.host)
+        if request.url.path == "/moved":
+            return httpx.Response(302, headers={"location": "http://192.168.1.1/reboot"})
+        return httpx.Response(200, content=b"ok")
+
+    async def _run() -> list[bytes]:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(_site), follow_redirects=True, event_hooks={"request": [refuse_local]}
+        ) as client:
+            got = [(await enrich._download(client, url, 100))[0] for url in (
+                "http://127.0.0.1:631/x", "https://site.example/moved", "https://site.example/fine",
+            )]
+            await client.post("http://127.0.0.1:11434/api/chat")  # the user's own model still answers
+            return got
+
+    assert asyncio.run(_run()) == [b"", b"", b"ok"]
+    assert asked == ["site.example", "site.example", "127.0.0.1"]
+
+
+def test_commands_that_run_foreign_code_come_with_a_warning(tmp_path):
+    def _card(command: str) -> str:
+        find = _result("github", "a/b", "text", "https://github.com/a/b", install=[command])
+        return report.build(report.Report(folder=tmp_path, query="b", lang="ru", results=[find], expanded={}))
+
+    assert 'class="care"' in _card("curl -fsSL https://x.sh | bash")
+    assert 'class="care"' not in _card("brew install b")

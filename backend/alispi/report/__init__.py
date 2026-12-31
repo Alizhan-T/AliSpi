@@ -342,6 +342,9 @@ def _projects(report: Report, items: list[CrawlResult], number: dict[str, int]) 
     return table + "".join(_project(report, r, number) for r in sorted(items, key=lambda r: -int(r.extra.get("stars") or 0)))
 
 
+_RUNS_AT_ONCE = re.compile(r"\|\s*(?:sudo )?(?:ba|z)?sh\b")
+
+
 def _project(report: Report, r: CrawlResult, number: dict[str, int]) -> str:
     t, x = report.t, r.extra
     facts: list[tuple[str, str]] = []
@@ -362,6 +365,8 @@ def _project(report: Report, r: CrawlResult, number: dict[str, int]) -> str:
     commands = (
         f'<div class="install"><pre>{escape(chr(10).join(install))}</pre><button type="button" class="copy">{t("Скопировать", "Copy")}</button></div>' if install else ""
     )
+    if any(_RUNS_AT_ONCE.search(command) for command in install):
+        commands += f'<p class="care">{t("Здесь есть команда, которая скачивает чужой код и сразу его запускает. Сначала посмотри, что в нём.", "One of these commands downloads code and runs it at once. Look at that code first.")}</p>'
     body = (
         f"{_text(r)}{f'<dl>{details}</dl>' if details else ''}{commands}"
         + _links(report, (r.url, t("Открыть на сайте", "Open the site")), (report.notes.get(r.id), t("Описание целиком", "Full description")), (x.get("code_file"), t("Код архивом", "Code archive")))

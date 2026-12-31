@@ -20,7 +20,7 @@ from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCa
 from .relevance import detect_lang, is_relevant, resolve_languages, score
 from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
-from .sources.fetcher import fetch_page_excerpt, fetch_page_videos, silent_hosts
+from .sources.fetcher import fetch_page_excerpt, fetch_page_videos, refuse_local, silent_hosts
 from .sources.forums import search_forums
 from .sources.github import enrich_github_readme, search_github
 from .sources.papers import search_papers
@@ -160,7 +160,9 @@ class CrawlEngine:
             "llm_provider": self.cfg.active_llm_provider,
         })
 
-        async with httpx.AsyncClient(follow_redirects=True, timeout=self.cfg.http_timeout) as client:
+        async with httpx.AsyncClient(
+            follow_redirects=True, timeout=self.cfg.http_timeout, event_hooks={"request": [refuse_local]}
+        ) as client:
             translator = TranslatorSynthesizer(self.cfg, client)
             progress = ProgressReporter(send, waves=2 if req.deep_research and not req.browser_mode else 1)
 

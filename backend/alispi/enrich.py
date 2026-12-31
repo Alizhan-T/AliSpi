@@ -267,8 +267,10 @@ async def enrich_results(
                 log.warning("Could not complete %s: %s", urllib.parse.urlparse(r.url).hostname, type(exc).__name__)
 
     tasks = [asyncio.create_task(_one(r)) for r in results]
-    if tasks:
-        _, late = await asyncio.wait(tasks, timeout=TOTAL_SECONDS)
-        for task in late:
+    try:
+        if tasks:
+            await asyncio.wait(tasks, timeout=TOTAL_SECONDS)
+    finally:  # too late, or the user pressed Stop: wait() leaves its tasks running
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*late, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)

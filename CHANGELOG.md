@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Stop really stops: files that were still being saved are no longer finished in the background.
+- A web page can no longer make AliSpi open addresses on this computer or in the home network.
+- The report warns about install commands that download code and run it at once.
+
 ## 0.4.2
 
 - The chosen language is kept between launches. The first time, AliSpi follows the language of the Mac.

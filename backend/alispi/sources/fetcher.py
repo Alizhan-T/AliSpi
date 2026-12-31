@@ -83,6 +83,15 @@ def _is_private_host(host: str) -> bool:
         return False
 
 
+async def refuse_local(request: httpx.Request) -> None:
+    """Request hook, called for redirects too: a web page must not make us open the router or a service on this computer.
+
+    Only GET is checked, because everything pages ask for is a GET and the user's own local model is called with POST.
+    """
+    if request.method == "GET" and _is_private_host(request.url.host):
+        raise httpx.ConnectError("Local addresses are not opened", request=request)
+
+
 def _is_direct_media(url: str) -> bool:
     try:
         parsed = urllib.parse.urlparse(url)
