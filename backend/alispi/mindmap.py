@@ -104,7 +104,9 @@ def _russian_name(words: list[str]) -> str:
         plural = {"plur"} in noun.tag
         shape = {"nomn", "plur"} if plural else {"nomn", "sing"} | ({noun.tag.gender} if noun.tag.gender else set())
         adjective, head = _form(words[0].lower()).inflect(shape), noun.inflect({"nomn", "plur" if plural else "sing"})
-        return f"{adjective.word} {head.word}" if adjective and head else ""
+        if not adjective or not head:
+            return ""
+        return f"{adjective.word} {head.word.capitalize() if words[1][0].isupper() else head.word}"
     head = _form(words[0].lower())
     said = head.inflect({"nomn"})
     rest = words[1] if words[1][0].isupper() else words[1].lower()

@@ -2,7 +2,7 @@
 
 ## 0.5.2
 
-Checked by six real searches with 13 videos, all of them opened and decoded.
+The search was checked with real queries on live sites, and what did not fit was fixed.
 
 - **Finds are about the subject itself.** A search for pilaf no longer brings pages about cooking in general, and a search for a crawler no longer brings a terminal.
 - **Much faster when YouTube does not answer.** AliSpi goes to other sites at once instead of asking YouTube for minutes.
