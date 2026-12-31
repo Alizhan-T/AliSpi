@@ -9,7 +9,9 @@ struct HUDView: View {
 
     @State private var query: String = ""
     @State private var askInput: String = ""
-    @State private var targetLang: TargetLang = .ru
+    /// Remembered between launches; at first Russian for those whose Mac speaks Russian or Kazakh, English for the rest
+    @AppStorage("targetLang") private var targetLang: TargetLang =
+        ["ru", "kk"].contains { Locale.preferredLanguages.first?.hasPrefix($0) == true } ? .ru : .en
     @State private var viewMode: HUDViewMode = .hunt
     @State private var deepResearch: Bool = false
     @AppStorage("browserMode") private var browserMode: Bool = true
