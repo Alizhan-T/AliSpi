@@ -26,6 +26,13 @@ final class CrawlerClient: ObservableObject {
     @Published var langHits: [String: Int] = [:]
     @Published var discoveredTabs: [DiscoveredNodePayload] = []
     @Published var results: [CrawlResultItem] = []
+    @Published var topics: [MapTopic] = []
+    /// Topics the user asked to look closer at, and those to leave out
+    @Published private(set) var dug: Set<String> = []
+    private var left: Set<String> = []
+    @Published private(set) var isFinishing = false
+    /// The search itself is on; afterwards the finds are saved and new topics cannot be dug into
+    var isSearching: Bool { isCrawling && !isFinishing && ["search", "read", "deeper"].contains(progress?.stage ?? "search") }
     @Published var activeReading: LiveReadingSnapshot? = nil
     @Published var summary: String = ""
     @Published var lastAskAnswer: AskAnswerPayload? = nil
@@ -146,6 +153,7 @@ final class CrawlerClient: ObservableObject {
         if wsTask == nil || !isConnected { connect() }
 
         results.removeAll()
+        forgetTopics()
         discoveredTabs.removeAll()
         expandedQueries.removeAll()
         langHits.removeAll()
@@ -220,6 +228,33 @@ final class CrawlerClient: ObservableObject {
         )
     }
 
+    private func forgetTopics() {
+        topics.removeAll()
+        dug.removeAll()
+        left.removeAll()
+        isFinishing = false
+    }
+
+    /// Finish now and make the report from what is found. Asked again, or before the first find, it simply stops.
+    func enough() {
+        guard isCrawling else { return }
+        guard !isFinishing, !results.isEmpty else { return cancelCrawl() }
+        isFinishing = true
+        progress = CrawlProgress(stage: "finishing", done: 0, total: 0, wave: 1, fraction: max(0.8, progress?.fraction ?? 0))
+        sendJSON(["action": "enough"])
+    }
+
+    func dig(_ topic: MapTopic) {
+        dug.insert(topic.id)
+        sendJSON(["action": "dig", "topic": topic.name])
+    }
+
+    func leave(_ topic: MapTopic) {
+        left.insert(topic.id)
+        topics.removeAll { $0.id == topic.id }
+        sendJSON(["action": "leave", "topic": topic.name, "id": topic.id])
+    }
+
     func cancelCrawl() {
         sendJSON(["action": "cancel"])
         if isCrawling { statusMessage = providerLabel(lang: .saved) }
@@ -238,6 +273,7 @@ final class CrawlerClient: ObservableObject {
         expandedQueries.removeAll()
         langHits.removeAll()
         results.removeAll()
+        forgetTopics()
         discoveredTabs.removeAll()
         activeReading = nil
         summary = ""
@@ -327,8 +363,15 @@ final class CrawlerClient: ObservableObject {
             spiderEngine?.triggerWavePulse()
             pushLog("⚡ WAVE \(currentWave): \(followupQuery)")
 
+        case "map":
+            if let list = dict["topics"], let listData = try? JSONSerialization.data(withJSONObject: list),
+               let fresh = try? JSONDecoder().decode([MapTopic].self, from: listData) {
+                topics = fresh.filter { !left.contains($0.id) }
+            }
+
         case "progress":
             guard isCrawling else { break }
+            if isFinishing && dict["stage"] as? String == "read" { break }
             progress = CrawlProgress(
                 stage: dict["stage"] as? String ?? "",
                 done: dict["done"] as? Int ?? 0,

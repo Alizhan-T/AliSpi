@@ -85,6 +85,8 @@ struct PredSpiderRig {
     private(set) var footholds: [Foothold] = []
     /// Words the feet have just left; their frames fade away behind the spider
     private(set) var trail: [(word: Foothold, age: CGFloat)] = []
+    /// Words that rise under the feet: how high each one is and how fast it moves
+    private(set) var risen: [Int: (height: CGFloat, speed: CGFloat)] = [:]
 
     init(pos: CGPoint, heading: CGFloat, scale: CGFloat) {
         self.pos = pos
@@ -122,6 +124,7 @@ struct PredSpiderRig {
     mutating func setFootholds(_ words: [Foothold]) {
         footholds = words
         trail.removeAll()
+        risen.removeAll()
         for i in legs.indices { legs[i].hold = nil }
     }
 
@@ -170,6 +173,20 @@ struct PredSpiderRig {
         while dh > .pi { dh -= .pi * 2 }
         while dh < -.pi { dh += .pi * 2 }
         heading += dh * min(1, dt * 14)
+
+        // A word springs up when a foot comes down on it and sinks back when the foot leaves
+        // Only what it reads: words from the query and those under the two front feet. All eight at once would hide the text.
+        let under = Set(legs.compactMap { leg -> Int? in
+            guard !leg.stepping, let k = leg.hold, footholds.indices.contains(k) else { return nil }
+            return footholds[k].wanted || leg.bone.pair == 0 ? k : nil
+        })
+        for k in under where risen[k] == nil { risen[k] = (0, 0) }
+        for (k, now) in risen {
+            let goal: CGFloat = under.contains(k) ? 1 : 0
+            let speed = now.speed + ((goal - now.height) * 460 - now.speed * 25) * dt
+            let height = now.height + speed * dt
+            risen[k] = goal == 0 && height < 0.02 ? nil : (max(0, height), speed)
+        }
 
         trail = trail.compactMap { $0.age + dt < 0.45 ? ($0.word, $0.age + dt) : nil }
         // Over text the feet are placed with care
@@ -246,18 +263,27 @@ extension PredSpiderRig {
         )
     }
 
-    /// Frames around the words the spider stands on: red for words from the query.
-    func drawWords(context: inout GraphicsContext, style: SpiderStyle, onLight: Bool) {
-        func frame(_ word: Foothold, _ show: Double) {
-            let shape = Path(roundedRect: word.rect.insetBy(dx: -3, dy: -1.5), cornerRadius: 3)
-            if word.wanted { context.fill(shape, with: .color(style.accent.opacity(0.16 * show))) }
-            let color = word.wanted ? style.accent : style.line(onLight: onLight).opacity(0.8)
-            context.stroke(shape, with: .color(color.opacity(show)), lineWidth: word.wanted ? 1.5 : 1.1)
-        }
-        for old in trail { frame(old.word, 0.7 * Double(1 - old.age / 0.45)) }
-        for leg in legs where !leg.stepping {
-            guard let k = leg.hold, footholds.indices.contains(k) else { continue }
-            frame(footholds[k], Double(min(1, 0.4 + leg.heldFor / 0.08)))
+    /// The words the spider stands on rise from the page; words from the query rise higher and turn red at the edge.
+    func drawWords(context: inout GraphicsContext, style: SpiderStyle, onLight: Bool, cut: (Int) -> CGImage?) {
+        for (k, state) in risen.sorted(by: { $0.key < $1.key }) where footholds.indices.contains(k) {
+            let word = footholds[k]
+            let up = min(1.25, state.height)
+            let size = 1 + up * (word.wanted ? 0.55 : 0.30) * min(1, 90 / max(60, word.rect.width))
+            let base = word.rect.insetBy(dx: -4, dy: -2)
+            let box = CGRect(x: base.midX - base.width * size / 2, y: base.midY - base.height * size / 2 - up * 3, width: base.width * size, height: base.height * size)
+            let shape = Path(roundedRect: box, cornerRadius: 4 * size)
+            context.drawLayer { layer in
+                layer.addFilter(.shadow(color: .black.opacity(0.34 * Double(min(1, up))), radius: 7 * up, y: 3 * up))
+                layer.fill(shape, with: .color(onLight ? .white : Color(red: 0.10, green: 0.11, blue: 0.15)))
+            }
+            if let picture = cut(k) {
+                context.drawLayer { layer in
+                    layer.clip(to: shape)
+                    layer.draw(Image(decorative: picture, scale: 1), in: box)
+                }
+            }
+            let color = word.wanted ? style.accent : style.line(onLight: onLight).opacity(0.75)
+            context.stroke(shape, with: .color(color.opacity(Double(min(1, up)))), lineWidth: word.wanted ? 1.6 : 1.0)
         }
     }
 }

@@ -1,6 +1,6 @@
 [project]
 name = "alispi-backend"
-version = "0.4.2"
+version = "0.5.0"
 description = "Multilingual Web, GitHub & Video Crawler Backend"
 requires-python = ">=3.11"
 

@@ -169,7 +169,7 @@ def _with_refs(report: Report) -> str:
 _DATE_FIRST = re.compile(r"^(?:[A-Za-z]{3,9}\.? \d{1,2}, \d{4}|\d{1,2} [а-яёa-z]{3,9}\.? \d{4}(?: г\.)?|\d+ \w+ (?:назад|ago))\s*[·—–-]*\s*", re.I)
 # Sentences that make no sense without the one before, tell what the text is about instead of telling it, or only ask
 _NOT_ALONE = re.compile(
-    r"^(?:шаг \d|step \d|теперь|это[тй]?|эти|та(?:кой|кая|кие|кже)|он[аои]?|но|а|и|однако|поэтому|при этом|кроме|здесь|мы|наш|что такое|как |почему|рассм[ао]тр\w*|обобщен\w*|(?:на|в) (?:рисунк|график|таблиц|диаграмм)\w*|"
+    r"^(?:шаг \d+|step \d+|итак|значит|например|во-первых|сначала|затем|потом|thus|therefore|hence|first|second|finally|then|for example|теперь|это[тй]?|эти|та(?:кой|кая|кие|кже)|он[аои]?|но|а|и|однако|поэтому|при этом|кроме|здесь|мы|наш|что такое|как |почему|рассм[ао]тр\w*|обобщен\w*|(?:на|в) (?:рисунк|график|таблиц|диаграмм)\w*|"
     r"в (?:данной |этой |настоящей )?(?:стать|работ|обзор)\w*|the (?:chart|table|figure|graph)|based on|th(?:is|ese|at|ose|ey|en)|it|but|and|however|also|so|here|we|our|you|covers|what|how|why|in this)\b|\b(?:we|our|мы|наш\w*)\b",
     re.I,
 )
@@ -229,7 +229,7 @@ def telling_sentences(r: CrawlResult, asked: list[str], lang: str, length: int =
     ]
     return [
         (_value(i, s), s) for i, s in enumerate(sentences)
-        if 50 <= len(s) <= 320 and s.endswith((".", "!", ".)")) and not s.endswith("..") and "##" not in s and max(coverage(q, s) for q in queries) > 0 and not _NOISE.search(s) and not _NOT_ALONE.search(s)
+        if 50 <= len(s) <= 320 and s.endswith((".", "!", ".)")) and not s.endswith("..") and "##" not in s and not re.match(r"(?:шаг|step) ?\d", s, re.I) and max(coverage(q, s) for q in queries) > 0 and not _NOISE.search(s) and not _NOT_ALONE.search(s)
         and (in_language(s, lang) or r.original_snippet == r.translated_snippet and s.isascii())
     ]
 

@@ -51,7 +51,7 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 
 | Hunt: the spider reads real pages | The report every search ends with |
 | :---: | :---: |
-| <img src="docs/media/hunt.png" alt="The spider stands on words of a page about photosynthesis" width="460" /> | <img src="docs/media/report.png" alt="Report page: main points with sources" width="460" /> |
+| <img src="docs/media/hunt.png" alt="The spider drags a passage of a page about black holes to the map of topics" width="460" /> | <img src="docs/media/report.png" alt="Report page: main points with sources" width="460" /> |
 | **Knowledge Graph & Live Reader** | **Options** |
 | <img src="docs/media/graph-and-reader.png" alt="Knowledge Graph and Live Reader" width="460" /> | <img src="docs/media/options-popover.png" alt="Options panel" width="460" /> |
 
@@ -72,8 +72,11 @@ Works **100% free out of the box (Zero-Key Mode)** with zero sign-up required �
 ## Features
 
 ### Native macOS Workspace & Spider Engine
-- **Hunt view:** found pages open live inside the window, while the spider marks matching passages and throws the finds into the collected list. The built-in browser keeps no cookies or history.
-- **Native macOS Window (`Hunt | Graph | List | Mini`):** Standard resizable macOS window with close, minimize, and full-screen controls, remembered window geometry, and Dock reopen. Closing the window keeps AliSpi in the Dock.
+- **Hunt view:** found pages open live inside the window. The spider weaves a net around a matching passage, tears it off and drags it to the map. The built-in browser keeps no cookies or history.
+- **Map of the finds:** topics grow while the spider reads. Click one to see its pages, send the spider there with **Dig here** or drop it with **Not this**. **Already clear** shows the main points with their sources.
+- **Deep hunt:** goes on by links from page to page, obeys robots.txt and stops by itself when new pages only repeat what is found. **Enough** ends the search at once with a report.
+- **Report inside the app:** a link opens the site at the very passage, one button leads back to the same line, another saves the PDF.
+- **Native macOS Window (`Hunt | Graph | List | Report | Mini`):** Standard resizable macOS window with close, minimize, and full-screen controls, remembered window geometry, and Dock reopen. Closing the window keeps AliSpi in the Dock.
 - **Silk Tension Launch Intro:** Native startup animation where the spider sprints across silver silk strands before unveiling the workspace, at up to 120fps on ProMotion displays (click to skip).
 - **Desktop spider:** Click-through (`ignoresMouseEvents = true`) spider(s) drawn with thin lines and three-part legs, in seven colours, crawling across real desktop windows with speed control (`1× / 2× / 4×`), **1 Spider / Swarm ×3**, cursor-following while idle, and continuous active roaming until every result and video finishes.
 - **Knowledge Graph + Live Reader:**

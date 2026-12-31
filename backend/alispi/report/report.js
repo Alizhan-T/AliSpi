@@ -1,4 +1,5 @@
 (() => {
+  const app = window.webkit?.messageHandlers?.alispi;
   const $ = (s, root = document) => [...root.querySelectorAll(s)];
   const finds = $('.find').map(el => ({ el, text: el.textContent.toLowerCase() }));
   const input = document.querySelector('.search input');
@@ -26,7 +27,9 @@
     show();
   });
 
-  document.querySelector('.pdf').addEventListener('click', () => print());
+  const pdf = document.querySelector('.pdf');
+  pdf.addEventListener('click', () => print());
+  pdf.hidden = Boolean(app);  // AliSpi has this button above the page
 
   for (const button of $('.copy')) button.addEventListener('click', async () => {
     const text = (button.parentElement.querySelector('pre, p')).textContent;
@@ -41,7 +44,6 @@
   });
 
   // Inside AliSpi the page opens at the passage the find was taken for
-  const app = window.webkit?.messageHandlers?.alispi;
   if (app) for (const link of $('a[data-passage]')) link.addEventListener('click', () => app.postMessage({ url: link.href, passage: link.dataset.passage }));
 
   // A link from the main points may lead to a find that the filter has hidden

@@ -2,9 +2,36 @@
 
 ## 0.5.0
 
-- Stop really stops: files that were still being saved are no longer finished in the background.
+**The spider goes deeper**
+
+- Articles are read to the end, including the ones split into several pages.
+- **Deep hunt** (Options) goes on by links from page to page. It stays on the subject, obeys robots.txt, asks each site slowly and stops by itself when new pages only repeat what is already found.
+- **Enough** finishes the search at once and makes the report from what is found.
+
+**The map**
+
+- The list of links on the left is now a living map: topics grow while the spider reads, with the number of pages that speak of each.
+- Click a topic to see only its pages. **Dig here** looks closer at it, **Not this** leaves it out of the report.
+- **Already clear** shows the main points with their sources. All the links are in one closed list below.
+
+**The hunt**
+
+- The web is visible: the spider weaves a net around a passage, tears it off the page and drags it to the map on its threads.
+- A word rises under the spider's feet.
+- It reads down the page, opens next pages and links, and leaves pages covered by a pop-up window.
+
+**The report**
+
+- Opens inside AliSpi. A link shows the site at the very passage, **Back to the report** returns to the same line, and the PDF is saved with one button.
+
+**Also**
+
+- AliSpi says when a new version is out. It asks GitHub once a day and sends nothing about you or your searches.
+- Stopping no longer lets files finish saving in the background.
 - A web page can no longer make AliSpi open addresses on this computer or in the home network.
 - The report warns about install commands that download code and run it at once.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
 
 ## 0.4.2
 

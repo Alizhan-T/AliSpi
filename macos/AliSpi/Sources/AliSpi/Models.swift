@@ -48,6 +48,7 @@ enum HUDViewMode: String, CaseIterable {
     case hunt = "HUNT"
     case split = "SPLIT"
     case results = "RESULTS"
+    case report = "REPORT"
     case compact = "COMPACT"
 }
 
@@ -104,6 +105,16 @@ struct DiscoveredNodePayload: Codable {
     let wave: Int?
 }
 
+/// One branch of the map: what several of the found pages speak of.
+struct MapTopic: Identifiable, Codable, Equatable {
+    let id: String
+    let name: String
+    let ids: [String]
+    let sites: Int
+    let says: String
+    let source: String
+}
+
 struct LiveReadingSnapshot: Identifiable, Equatable {
     let id: String
     let source: String
@@ -130,6 +141,8 @@ struct CrawlProgress: Equatable {
         switch stage {
         case "search": return (ru ? "Ищу источники" : "Searching") + waveNote + count
         case "read": return (ru ? "Читаю найденное" : "Reading results") + waveNote + count
+        case "deeper": return (ru ? "Иду глубже по ссылкам" : "Following links deeper") + (done > 0 ? (ru ? ", страниц: \(done)" : ", pages: \(done)") : "")
+        case "finishing": return ru ? "Собираю отчёт из найденного" : "Making the report from the finds"
         case "summary": return ru ? "Пишу сводку" : "Writing summary"
         case "save": return ru ? "Сохраняю в папку" : "Saving to folder"
         case "video": return (ru ? "Скачиваю видео" : "Downloading videos") + count + (stagePercent.map { " · \($0)%" } ?? "")

@@ -28,7 +28,7 @@ _WEAK = frozenset(
     "время года году лет часть части пример примеры примера случае помощью результате образом данный данная данные такой такая такие этого этой этих этом всех всего одной одного одна один первый первая второй вторая "
     "основные основная основной различные различных большое большой новые новый самый просто именно процесс процесса процессе процессы нужно важно например поэтому однако "
     "which their there these those where while would could should other than then them they have been were also more most some such into over only your does when between during about after before being first using used "
-    "many make made different important example process called known through because each both very just like even well there part parts time year years people work works need needs take takes help helps new one two three click read free best good great learn more website page pages site articles article right left side next previous share links link ingredients documentation place start end hours hour minutes want look looks full little lot thing things kind type types number form forms level способ способы вид виды вещество вещества количество условия условие образование вид вопрос вопросы ответ человек люди день дни час часы минута минуты раз страница сайт статья рисунок таблица фото видео рецепт рецепты автор тема роль значение основа ряд группа форма приготовление ингредиент ингредиенты общий главный следующий отдельный собственный хороший лучший".split()
+    "many make made different important example process called known through because each both very just like even well there part parts time year years people work works need needs take takes help helps new one two three click read free best good great learn more website page pages site articles article right left side next previous object objects share links link ingredients documentation place start end hours hour minutes want look looks full little lot thing things kind type types number form forms level объект объекты объекта объектов способ способы вид виды вещество вещества количество условия условие образование вид вопрос вопросы ответ человек люди день дни час часы минута минуты раз страница сайт статья рисунок таблица фото видео рецепт рецепты автор тема роль значение основа ряд группа форма приготовление ингредиент ингредиенты общий главный следующий отдельный собственный хороший лучший".split()
 )
 
 
@@ -196,7 +196,7 @@ def topics(results: list[CrawlResult], queries: list[str], lang: str, earlier: l
         if any(len(longer) > len(key) and _strength(phrases[longer]) >= 0.6 * strength for longer in _longer(key, phrases)):
             continue  # always a part of a longer name: "supermassive black" of "supermassive black hole"
         kept = 1.4 if earlier and " ".join(key) in earlier else 1.0
-        scored.append((kept * n_sites * (1 + strength / 6) * (1.5 if len(key) > 1 else 1.0), key, phrase))
+        scored.append((kept * n_sites * (1 + strength / 6) * (2.2 if len(key) > 1 else 1.0), key, phrase))
     scored.sort(key=lambda item: -item[0])
 
     chosen: list[Topic] = []

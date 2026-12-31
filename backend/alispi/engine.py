@@ -437,8 +437,14 @@ class CrawlEngine:
                 name = await _named(topic.name, own)
                 topic.name = name[:1].upper() + name[1:]
         taken: set[str] = set()
+        said = {t.id: (t.says, t.source) for t in hunt.topics if t.says}
         for topic in found:
-            await asyncio.to_thread(mindmap.explain, topic, results, hunt.queries, req.target_lang, taken)
+            if topic.id in said:  # what is being read stays where it is
+                topic.says, topic.source = said[topic.id]
+                taken.add(topic.says)
+        for topic in found:
+            if not topic.says:
+                await asyncio.to_thread(mindmap.explain, topic, results, hunt.queries, req.target_lang, taken)
         return found
 
     async def _extract_videos_from_articles(

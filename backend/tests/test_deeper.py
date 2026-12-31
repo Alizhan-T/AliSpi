@@ -187,6 +187,23 @@ def test_topics_the_user_does_not_want_leave_the_report(monkeypatch):
     assert sorted(r.id for r in resp.results) == ["a", "b"]
 
 
+def test_the_user_can_send_the_spider_to_a_topic(monkeypatch):
+    asked: list[str] = []
+    controls = Controls()
+    controls.digs.put_nowait("цикл Кальвина")
+
+    async def _discover(self, **kwargs):
+        asked.append(kwargs["expanded"]["RU"])
+        return [c for c in _cands() if c.id == ("b" if "Кальвина" in asked[-1] else "a")]
+
+    _offline(monkeypatch, [])
+    monkeypatch.setattr(CrawlEngine, "_discover_wave", _discover)
+    req = CrawlRequest(query="статьи про фотосинтез", sources=["article"], save_to_folder=False)
+    resp = asyncio.run(CrawlEngine(RuntimeConfig()).run(req, None, controls))
+    assert "фотосинтез цикл Кальвина" in [q.replace("про ", "") for q in asked]
+    assert sorted(r.id for r in resp.results) == ["a", "b"]
+
+
 def test_enough_does_not_wait_for_videos(monkeypatch, tmp_path):
     async def _forever(*_args, **_kwargs):
         await asyncio.sleep(60)

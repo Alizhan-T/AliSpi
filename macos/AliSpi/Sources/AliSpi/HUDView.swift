@@ -11,7 +11,7 @@ struct HUDView: View {
     @State private var askInput: String = ""
     @AppStorage(TargetLang.key) private var targetLang: TargetLang = .initial
     @State private var viewMode: HUDViewMode = .hunt
-    @State private var deepResearch: Bool = false
+    @AppStorage("deepResearch") private var deepResearch: Bool = false
     @AppStorage("browserMode") private var browserMode: Bool = true
     @AppStorage("browserPages") private var browserPages: Int = 6
     @AppStorage("videoLimit") private var videoLimit: Int = 3
@@ -30,6 +30,8 @@ struct HUDView: View {
     @State private var copiedId: String? = nil
     @State private var showLaunchIntro: Bool = true
     @FocusState private var searchFocused: Bool
+    @StateObject private var report = ReportController()
+    @StateObject private var updates = Updates()
 
     @State private var modeBeforeBrowserSearch: HUDViewMode? = nil
 
@@ -62,6 +64,8 @@ struct HUDView: View {
         case (.split, .en): return "Graph"
         case (.results, .ru): return "Список"
         case (.results, .en): return "List"
+        case (.report, .ru): return "Отчёт"
+        case (.report, .en): return "Report"
         case (.compact, .ru): return "Мини"
         case (.compact, .en): return "Mini"
         }
@@ -109,6 +113,11 @@ struct HUDView: View {
                     .padding(.horizontal, 14)
                     .padding(.bottom, 10)
                     .frame(maxHeight: .infinity)
+                } else if viewMode == .report {
+                    ReportView(report: report, path: client.lastReportPath, ru: targetLang == .ru)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                        .frame(maxHeight: .infinity)
                 } else {
                     resultsListView
                 }
@@ -146,6 +155,10 @@ struct HUDView: View {
         }
         .defaultFocus($searchFocused, true)  // ready to type; otherwise macOS outlines the first button
         .onChange(of: viewMode) { _, mode in onCompactChange(mode == .compact) }
+        .onChange(of: client.lastReportPath) { _, path in
+            if path.isEmpty && viewMode == .report { viewMode = .hunt }
+        }
+        .task { await updates.check() }
         .onChange(of: targetLang) { NotificationCenter.default.post(name: TargetLang.changed, object: nil) }
         .onChange(of: client.browsersOpen) { _, open in
             if !open { restoreModeAfterBrowserSearch() }
@@ -169,7 +182,7 @@ struct HUDView: View {
 
             // Native Apple Segmented Pill Switcher
             HStack(spacing: 2) {
-                ForEach(HUDViewMode.allCases, id: \.self) { mode in
+                ForEach(HUDViewMode.allCases.filter { $0 != .report || !client.lastReportPath.isEmpty }, id: \.self) { mode in
                     Button {
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                             modeBeforeBrowserSearch = nil  // an explicit choice wins over auto-restore
@@ -192,6 +205,20 @@ struct HUDView: View {
             .clipShape(Capsule())
 
             Spacer()
+
+            if let release = updates.newer {
+                Button { NSWorkspace.shared.open(release.page) } label: {
+                    Label(targetLang == .ru ? "Вышла версия \(release.version)" : "Version \(release.version) is out", systemImage: "arrow.down.circle")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.10))
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(targetLang == .ru ? "Открыть страницу загрузки" : "Open the download page")
+            }
 
             // Open Saved Desktop Folder (appears cleanly once saved!)
             if !client.lastExportPath.isEmpty {
@@ -311,7 +338,7 @@ struct HUDView: View {
                 Spacer()
                 if !client.lastReportPath.isEmpty {
                     Button(targetLang == .ru ? "Открыть отчёт" : "Open report") {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: client.lastReportPath))
+                        viewMode = .report
                     }
                     .controlSize(.regular)
                     .buttonStyle(.borderedProminent)
@@ -420,7 +447,7 @@ struct HUDView: View {
             }
             .disabled(browserMode)
             .help(targetLang == .ru ? "«Мой» — язык запроса и английский" : "Mine: the query's language plus English")
-            Toggle(targetLang == .ru ? "Глубокий поиск (2 волны)" : "Deep Research (2 waves)", isOn: $deepResearch)
+            Toggle(targetLang == .ru ? "Глубокая охота: идти дальше по ссылкам" : "Deep hunt: go on by links", isOn: $deepResearch)
                 .font(.system(size: 13))
                 .disabled(browserMode)
             Toggle(targetLang == .ru ? "Рой хищников (×3 паука)" : "Predator Swarm (×3 spiders)", isOn: $engine.swarmMode)
@@ -504,6 +531,20 @@ struct HUDView: View {
         .frame(width: 330)
     }
 
+    private var stopsWithReport: Bool { client.isCrawling && !client.isFinishing && !client.results.isEmpty }
+
+    private var mainButtonTitle: String {
+        guard client.isCrawling else { return targetLang == .ru ? "Найти" : "Hunt" }
+        return stopsWithReport ? (targetLang == .ru ? "Хватит" : "Enough") : (targetLang == .ru ? "Стоп" : "Stop")
+    }
+
+    private var mainButtonHelp: String {
+        guard client.isCrawling else { return "" }
+        return stopsWithReport
+            ? (targetLang == .ru ? "Закончить сейчас и собрать отчёт из найденного" : "Finish now and make the report from what is found")
+            : (targetLang == .ru ? "Остановить без отчёта" : "Stop without a report")
+    }
+
     // MARK: - Hero Spotlight Search Bar
     private var spotlightSearchBar: some View {
         VStack(spacing: 10) {
@@ -545,8 +586,8 @@ struct HUDView: View {
                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8)
                 )
 
-                Button(action: launchSearch) {
-                    HStack(spacing: 6) {
+                Button(action: client.isCrawling ? client.enough : launchSearch) {
+                    HStack(spacing: 7) {
                         if client.isCrawling {
                             ProgressView()
                                 .controlSize(.small)
@@ -555,14 +596,16 @@ struct HUDView: View {
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 13))
                         }
-                        Text(targetLang == .ru ? "Найти" : "Hunt")
+                        Text(mainButtonTitle)
                             .font(.system(size: 14.5, weight: .semibold))
                     }
                     .padding(.horizontal, 18)
                     .frame(height: 42)
                     .background(
                         LinearGradient(
-                            colors: [Color(red: 1.0, green: 0.22, blue: 0.38), Color(red: 0.88, green: 0.12, blue: 0.34)],
+                            colors: client.isCrawling
+                                ? [Color.white.opacity(0.18), Color.white.opacity(0.13)]
+                                : [Color(red: 1.0, green: 0.22, blue: 0.38), Color(red: 0.88, green: 0.12, blue: 0.34)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -571,7 +614,8 @@ struct HUDView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!client.isCrawling && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .help(mainButtonHelp)
             }
 
             // Subtle source selectors + presets
