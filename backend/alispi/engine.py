@@ -4,20 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from pathlib import Path
+import logging
 import time
 import urllib.parse
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from . import mindmap
 from .config import RuntimeConfig
-from .enrich import enrich_results
+from .deeper import MAX_PAGES, Knowledge, Link, Page, Visitor, beginning, follow, same_page, speaks_of, title_of
+from .enrich import enrich_results, read_whole
 from .exporter import export_crawl_to_folder, site_of
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
-from .relevance import detect_lang, is_relevant, resolve_languages, score
+from .relevance import detect_lang, is_relevant, resolve_languages, score, subject
 from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt, fetch_page_videos, refuse_local, silent_hosts
@@ -29,6 +33,11 @@ from .sources.web import search_web_multilingual
 from .topics import ALL_SOURCES, classify, fitting_sources, is_tech_community
 from .translator import TranslatorSynthesizer, extract_highlights
 
+log = logging.getLogger("uvicorn.error")
+
+# Sites with a search of their own: links to them from articles are not opened as articles
+_OTHER_KINDS = ("wikipedia.org", "youtube.com", "youtu.be", "github.com", "facebook.com", "twitter.com", "x.com", "t.me", "vk.com", "instagram.com", "pinterest.com", "amazon.com", "linkedin.com")
+READ_SECONDS = 20  # for one article with all its pages
 MAX_OTHER_VIDEOS = 20  # per round of search for replacements
 
 EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
@@ -36,13 +45,6 @@ EventEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
 async def _noop_emit(_event: dict[str, Any]) -> None:
     return None
-
-
-def same_page(url: str) -> str:
-    """One spelling for addresses that lead to the same page: %D0… and Cyrillic, www, a trailing slash, #section."""
-    parts = urllib.parse.urlsplit(url)
-    query = f"?{parts.query}" if parts.query else ""
-    return urllib.parse.unquote(f"{(parts.hostname or '').removeprefix('www.')}{parts.path.rstrip('/')}{query}")
 
 
 class ProgressReporter:
@@ -64,6 +66,7 @@ class ProgressReporter:
         fraction = {
             "search": base + self._span * 0.35 * part,
             "read": base + self._span * (0.35 + 0.65 * part),
+            "deeper": base + self._span * part,
             "summary": 0.76,
             "save": 0.80,
             "video": 0.80 + 0.19 * part,
@@ -115,16 +118,65 @@ class SessionMemory:
 session_memory = SessionMemory()
 
 
+@dataclass
+class Controls:
+    """What the user may change while the spider is out."""
+
+    enough: asyncio.Event = field(default_factory=asyncio.Event)  # finish now with what is found
+    digs: asyncio.Queue[str] = field(default_factory=asyncio.Queue)  # topics to look at closer
+    unwanted: set[str] = field(default_factory=set)  # ids of topics to leave out
+    searching: bool = True
+
+
+@dataclass
+class _Hunt:
+    """The state of one search."""
+
+    controls: Controls
+    visitor: Visitor
+    queries: list[str] = field(default_factory=list)
+    expanded: dict[str, str] = field(default_factory=dict)
+    waves: int = 1
+    followup: str = ""
+    seen: set[str] = field(default_factory=set)
+    got: list[CrawlResult] = field(default_factory=list)  # in the order of finding
+    order: list[str] = field(default_factory=list)  # ids in the order of rank
+    pages: dict[str, Page] = field(default_factory=dict)
+    topics: list[mindmap.Topic] = field(default_factory=list)
+    names: dict[tuple[str, str], str] = field(default_factory=dict)
+    drawing: asyncio.Lock = field(default_factory=asyncio.Lock)
+    drawn: int = 0
+
+    def ranked(self) -> list[CrawlResult]:
+        rank = {id_: i for i, id_ in enumerate(self.order)}
+        return sorted(self.got, key=lambda r: rank.get(r.id, len(rank)))
+
+
+async def _unless_enough(work: Coroutine[Any, Any, None], enough: asyncio.Event) -> None:
+    """Runs the search until it is over or the user has enough."""
+    task, stop = asyncio.create_task(work), asyncio.create_task(enough.wait())
+    try:
+        await asyncio.wait({task, stop}, return_when=asyncio.FIRST_COMPLETED)
+        if task.done():
+            task.result()
+    finally:
+        for t in (task, stop):
+            t.cancel()
+        await asyncio.gather(task, stop, return_exceptions=True)
+
+
 class CrawlEngine:
     """Coordinates query fan-out, parallel multi-source discovery, Deep Research Wave-2, live highlights & synthesis."""
 
     def __init__(self, cfg: RuntimeConfig) -> None:
         self.cfg = cfg
+        self.hunt: _Hunt | None = None
 
-    async def run(self, req: CrawlRequest, emit: EventEmitter | None = None) -> CrawlResponse:
+    async def run(self, req: CrawlRequest, emit: EventEmitter | None = None, controls: Controls | None = None) -> CrawlResponse:
+        controls = controls or Controls()
         safe_search = effective_safe_search(req.query, self.cfg.safe_search, req.allow_adult)
         if safe_search != self.cfg.safe_search:
-            return await CrawlEngine(self.cfg.model_copy(update={"safe_search": safe_search})).run(req, emit)
+            return await CrawlEngine(self.cfg.model_copy(update={"safe_search": safe_search})).run(req, emit, controls)
 
         send = emit or _noop_emit
         started = time.perf_counter()
@@ -164,7 +216,8 @@ class CrawlEngine:
             follow_redirects=True, timeout=self.cfg.http_timeout, event_hooks={"request": [refuse_local]}
         ) as client:
             translator = TranslatorSynthesizer(self.cfg, client)
-            progress = ProgressReporter(send, waves=2 if req.deep_research and not req.browser_mode else 1)
+            progress = ProgressReporter(send, waves=3 if req.deep_research and not req.browser_mode else 1)
+            hunt = self.hunt = _Hunt(controls, Visitor(client))
 
             # The word lists know Russian and English, so queries in other languages are judged by their translation
             english = await translator.translate_text(req.query, "EN")
@@ -176,108 +229,209 @@ class CrawlEngine:
                 return await self._run_browser(client, translator, req, send, session_id, started, progress)
 
             await progress.report("search")
-
-            # 1. Expand query across requested languages in parallel
-            await send({
-                "event": "log",
-                "message": (
-                    f"Волна 1: перевожу запрос на {len(req.languages)} языков ({', '.join(req.languages)})..."
-                    if req.target_lang == "ru"
-                    else f"Wave 1: expanding query across {len(req.languages)} languages ({', '.join(req.languages)})..."
-                ),
-            })
-            expanded = await translator.expand_queries(req.query, req.languages)
-            await send({"event": "queries_expanded", "queries": expanded})
-
-            seen_urls: set[str] = set()
-            all_results: list[CrawlResult] = []
-            waves_completed = 1
-            followup_query = ""
-
-            # 2. Wave 1 discovery + deep crawl
-            wave1_limit = req.max_results if not req.deep_research else max(8, int(req.max_results * 0.65))
-            wave1_candidates = await self._discover_wave(
-                client=client,
-                expanded=expanded,
-                sources=req.sources,
-                limit=wave1_limit,
-                wave=1,
-                seen_urls=seen_urls,
-                video_pool=_video_pool(req),
-            )
-            wave1_results = await self._crawl_candidates(
-                client=client,
-                translator=translator,
-                candidates=wave1_candidates,
-                req=req,
-                send=send,
-                progress=progress,
-            )
-            all_results.extend(wave1_results)
-
-            # 3. Optional Wave 2 (Deep Research multi-hop expansion!)
-            if req.deep_research and wave1_results:
-                followup_query = await translator.plan_followup_query(req.query, wave1_results)
-                if followup_query and check_query_safety(followup_query, safe_search=self.cfg.safe_search).allowed:
-                    waves_completed = 2
-                    await progress.report("search", wave=2)
-                    await send({
-                        "event": "wave_started",
-                        "wave": 2,
-                        "query": followup_query,
-                    })
-                    await send({
-                        "event": "log",
-                        "message": (
-                            f"Волна 2 (Deep Research): копаю глубже → «{followup_query}»"
-                            if req.target_lang == "ru"
-                            else f'Wave 2 (Deep Research): digging deeper → "{followup_query}"'
-                        ),
-                    })
-                    w2_langs = list(expanded)[:4] or ["EN"]
-                    w2_expanded = await translator.expand_queries(followup_query, w2_langs)
-                    w2_limit = max(3, req.max_results - len(all_results))
-                    wave2_candidates = await self._discover_wave(
-                        client=client,
-                        expanded=w2_expanded,
-                        sources=req.sources,
-                        limit=w2_limit,
-                        wave=2,
-                        seen_urls=seen_urls,
-                    )
-                    wave2_results = await self._crawl_candidates(
-                        client=client,
-                        translator=translator,
-                        candidates=wave2_candidates,
-                        req=req,
-                        send=send,
-                        progress=progress,
-                    )
-                    all_results.extend(wave2_results)
-
-            # 3.5 If video results are scarce in normal mode, extract direct video links from captured web pages
-            if "video" in req.sources and req.deep_crawl:
-                # Gather extra backup candidates so blocked/failing hosts still leave enough downloadable videos
-                pool_target = _video_pool(req)
-                existing_videos = sum(r.type == "video" for r in all_results)
-                if existing_videos < pool_target:
-                    extra_vids = await self._extract_videos_from_articles(
-                        client, all_results, needed=pool_target - existing_videos, seen_urls=seen_urls, expanded=expanded
-                    )
-                    if extra_vids:
-                        all_results.extend(
-                            await self._crawl_candidates(
-                                client=client,
-                                translator=translator,
-                                candidates=extra_vids,
-                                req=req,
-                                send=send,
-                            )
-                        )
-
+            await _unless_enough(self._search(client, translator, req, send, progress, hunt), controls.enough)
             return await self._finish(
-                translator, req, send, session_id, started, expanded, all_results, waves_completed, followup_query, progress
+                translator, req, send, session_id, started, hunt.expanded or {detect_lang(req.query): req.query}, hunt.ranked(),
+                hunt.waves, hunt.followup, progress,
             )
+
+    async def _search(
+        self,
+        client: httpx.AsyncClient,
+        translator: TranslatorSynthesizer,
+        req: CrawlRequest,
+        send: EventEmitter,
+        progress: ProgressReporter,
+        hunt: _Hunt,
+    ) -> None:
+        """Everything before the report: the waves, going deeper by links and what the user asks for on the way."""
+        ru = req.target_lang == "ru"
+
+        async def _log(russian: str, english: str) -> None:
+            await send({"event": "log", "message": russian if ru else english})
+
+        # 1. Expand query across requested languages in parallel
+        langs = ", ".join(req.languages)
+        await _log(
+            f"Волна 1: перевожу запрос на {len(req.languages)} языков ({langs})...",
+            f"Wave 1: expanding query across {len(req.languages)} languages ({langs})...",
+        )
+        expanded = hunt.expanded = await translator.expand_queries(req.query, req.languages)
+        hunt.queries = list(dict.fromkeys([req.query, *expanded.values()]))
+        await send({"event": "queries_expanded", "queries": expanded})
+        digger = asyncio.create_task(self._dig(client, translator, req, send, hunt))
+        try:
+            # 2. Wave 1 discovery + deep crawl
+            limit = req.max_results if not req.deep_research else max(8, int(req.max_results * 0.65))
+            candidates = await self._discover_wave(
+                client=client, expanded=expanded, sources=req.sources, limit=limit, wave=1, seen_urls=hunt.seen, video_pool=_video_pool(req)
+            )
+            found = await self._crawl_candidates(client, translator, candidates, req, send, progress=progress)
+
+            # 3. Deep Research: a second search about what the first one has brought, then by links from page to page
+            if req.deep_research and found:
+                followup = await translator.plan_followup_query(req.query, found)
+                if followup and check_query_safety(followup, safe_search=self.cfg.safe_search).allowed:
+                    hunt.waves, hunt.followup = 2, followup
+                    await progress.report("search", wave=2)
+                    await send({"event": "wave_started", "wave": 2, "query": followup})
+                    await _log(f"Волна 2 (Deep Research): копаю глубже → «{followup}»", f'Wave 2 (Deep Research): digging deeper → "{followup}"')
+                    candidates = await self._discover_wave(
+                        client=client,
+                        expanded=await translator.expand_queries(followup, list(expanded)[:4] or ["EN"]),
+                        sources=req.sources,
+                        limit=max(3, req.max_results - len(hunt.got)),
+                        wave=2,
+                        seen_urls=hunt.seen,
+                    )
+                    await self._crawl_candidates(client, translator, candidates, req, send, progress=progress)
+                if "article" in req.sources:
+                    await self._go_deeper(client, translator, req, send, progress, hunt)
+
+            # 4. If video results are scarce, extract direct video links from captured web pages
+            if "video" in req.sources and req.deep_crawl:
+                missing = _video_pool(req) - sum(r.type == "video" for r in hunt.got)
+                if missing > 0:
+                    videos = await self._extract_videos_from_articles(
+                        client, hunt.ranked(), needed=missing, seen_urls=hunt.seen, expanded=expanded
+                    )
+                    await self._crawl_candidates(client, translator, videos, req, send)
+            await hunt.controls.digs.join()
+        finally:
+            digger.cancel()
+            await asyncio.gather(digger, return_exceptions=True)
+
+    async def _dig(self, client: httpx.AsyncClient, translator: TranslatorSynthesizer, req: CrawlRequest, send: EventEmitter, hunt: _Hunt) -> None:
+        """Looks closer at the topics the user points to, while the search goes on."""
+        while True:
+            topic = await hunt.controls.digs.get()
+            try:
+                await self._look_closer(client, translator, req, send, hunt, topic, 5)
+            except Exception as exc:
+                log.warning("Could not dig: %s", type(exc).__name__)
+            finally:
+                hunt.controls.digs.task_done()
+
+    async def _look_closer(
+        self, client: httpx.AsyncClient, translator: TranslatorSynthesizer, req: CrawlRequest, send: EventEmitter, hunt: _Hunt, topic: str, limit: int
+    ) -> None:
+        """A small search about one topic of the subject."""
+        query = f"{subject(req.query)} {topic}"
+        if not check_query_safety(query, safe_search=self.cfg.safe_search).allowed:
+            return
+        await send({"event": "log", "message": f"Копаю: {topic}" if req.target_lang == "ru" else f"Digging: {topic}"})
+        candidates = await self._discover_wave(
+            client=client,
+            expanded=await translator.expand_queries(query, list(hunt.expanded)[:2]),
+            sources=["article"] if "article" in req.sources else req.sources,
+            limit=limit,
+            wave=max(2, hunt.waves),
+            seen_urls=hunt.seen,
+        )
+        await self._crawl_candidates(client, translator, candidates, req, send)
+
+    async def _go_deeper(
+        self,
+        client: httpx.AsyncClient,
+        translator: TranslatorSynthesizer,
+        req: CrawlRequest,
+        send: EventEmitter,
+        progress: ProgressReporter,
+        hunt: _Hunt,
+    ) -> None:
+        """By links on the subject from the pages already read, until new pages stop adding anything."""
+        ru = req.target_lang == "ru"
+        knowledge = Knowledge()
+        for r in hunt.got:
+            if text := str(r.extra.get("page_text") or ""):
+                knowledge.learn(text)
+        knowledge.gains.clear()  # only the pages opened from here on say when to stop
+        blocked = set(self.cfg.blocked_domains)
+
+        def _may_open(link: Link) -> bool:
+            host = (urllib.parse.urlparse(link.url).hostname or "").removeprefix("www.")
+            return not host.endswith(_OTHER_KINDS) and is_safe_candidate(
+                link.url, link.text, link.text, extra_blocked_domains=blocked, safe_search=self.cfg.safe_search
+            )
+
+        opened = 0
+
+        async def _take(page: Page, link: Link) -> str:
+            nonlocal opened
+            opened += 1
+            await progress.report("deeper", opened, MAX_PAGES, 3)
+            host = (urllib.parse.urlparse(page.url).hostname or "").removeprefix("www.")
+            cand = RawCandidate(
+                id="ln-" + hashlib.md5(page.url.encode()).hexdigest()[:8], type="article", lang="EN", source=host, url=page.url,
+                title=title_of(page.html) or link.text, wave=3, extra={"via": link.parent, "anchor": link.text, "tags": [host]},
+            )
+            await read_whole(client, cand, hunt.visitor, page)
+            text = str(cand.extra.get("page_text") or "")
+            cand.lang = detect_lang(f"{cand.title} {text[:300]}")
+            cand.snippet = beginning(text)
+            if len(text) < 500 or not speaks_of(cand.title, text, hunt.queries) or (cand.lang != "EN" and cand.lang not in hunt.expanded):
+                return ""  # the link led away from the subject: this branch ends here
+            if not is_safe_candidate(cand.url, cand.title, cand.snippet, extra_blocked_domains=blocked, safe_search=self.cfg.safe_search):
+                return ""
+            await self._crawl_candidates(client, translator, [cand], req, send)
+            return text
+
+        await send({"event": "log", "message": "Иду дальше по ссылкам..." if ru else "Following links..."})
+        await progress.report("deeper", 0, MAX_PAGES, 3)
+        why = await follow(list(hunt.pages.values()), knowledge, hunt.queries, hunt.visitor, _take, _may_open, hunt.seen)
+        if why == "nothing" and len(knowledge.gains) < 6:  # few links on these sites: ask the search about the largest topics instead
+            for topic in [t for t in hunt.topics if t.id not in hunt.controls.unwanted][:3]:
+                await self._look_closer(client, translator, req, send, hunt, topic.name, 3)
+        log.info("Deeper: %s pages, gains %s, stopped: %s", opened, [round(g, 2) for g in knowledge.gains], why)
+        said = {
+            "enough": ("Новые страницы повторяют уже найденное, дальше не иду", "New pages repeat what is already found, stopping here"),
+            "limit": ("Прошёл достаточно страниц, останавливаюсь", "Enough pages for one search, stopping here"),
+            "nothing": ("Ссылки по теме закончились", "No more links on the subject"),
+        }[why]
+        await send({"event": "log", "message": said[0 if ru else 1]})
+
+    async def _draw_map(self, translator: TranslatorSynthesizer, req: CrawlRequest, send: EventEmitter, last: bool = False) -> None:
+        """Sends the map of topics as it stands now. While one is being drawn, others wait for the next find."""
+        hunt = self.hunt
+        if not hunt or len(hunt.got) < 3 or (hunt.drawing.locked() and not last):
+            return
+        async with hunt.drawing:
+            if len(hunt.got) == hunt.drawn:
+                return
+            hunt.drawn = len(hunt.got)
+            before = [(t.id, t.ids) for t in hunt.topics]
+            hunt.topics = await self._topics(translator, req, hunt)
+            if [(t.id, t.ids) for t in hunt.topics] == before:
+                return
+            await send({
+                "event": "map",
+                "topics": [{"id": t.id, "name": t.name, "ids": t.ids, "sites": t.sites} for t in hunt.topics if t.id not in hunt.controls.unwanted],
+            })
+
+    async def _topics(self, translator: TranslatorSynthesizer, req: CrawlRequest, hunt: _Hunt) -> list[mindmap.Topic]:
+        results = list(hunt.got)
+        own = req.target_lang.upper()
+        groups = mindmap.split_by_language([r for r in results if r.type != "video"])
+        # Topics are named by the pages in the reader's language; without enough of them, by the largest group
+        lead = own if len(groups.get(own, [])) >= 3 else max(groups, key=lambda code: len(groups[code]), default=own)
+        found = await asyncio.to_thread(mindmap.topics, groups.get(lead, []), hunt.queries, lead, [t.id for t in hunt.topics])
+
+        async def _named(name: str, lang: str) -> str:
+            if (name, lang) not in hunt.names:
+                hunt.names[(name, lang)] = (await translator.translate_text(name, lang)).strip(" .")
+            return hunt.names[(name, lang)]
+
+        for topic in found:
+            for code, pages in groups.items():
+                if code != lead and code in ("RU", "EN"):  # the same topic in the other language
+                    other = await _named(topic.name, code)
+                    if other != topic.name:
+                        topic.ids += [i for i in mindmap.pages_about(other, pages, hunt.queries) if i not in topic.ids]
+            topic.ids += [i for i in mindmap.pages_about(topic.name, [r for r in results if r.type == "video"], hunt.queries) if i not in topic.ids]
+            if lead != own:
+                name = await _named(topic.name, own)
+                topic.name = name[:1].upper() + name[1:]
+        return found
 
     async def _extract_videos_from_articles(
         self,
@@ -421,32 +575,41 @@ class CrawlEngine:
         max_videos = _video_pool(req) if "video" in req.sources else 0
         max_pages = req.max_results if set(req.sources) - {"video"} else 0
 
-        async with BrowserSession(self.cfg, _log, send) as browser:
-            browser.confirm_age = req.allow_adult
-            candidates = await browser.discover(
-                req.query,
-                max_pages=max_pages,
-                max_videos=max_videos,
-                on_progress=lambda done, total: progress.report("search", done, total),
-            )
-            results = await self._crawl_candidates(
-                client, translator, candidates, req, send, read_page=browser.read, progress=progress
-            )
+        hunt = self.hunt
+        assert hunt is not None  # set by run()
+        hunt.expanded, hunt.queries = queries, [req.query]
+        skipped: list[str] = []
 
-        await send({"event": "browsers_closed"})
+        async def _look() -> None:
+            async with BrowserSession(self.cfg, _log, send) as browser:
+                browser.confirm_age = req.allow_adult
+                candidates = await browser.discover(
+                    req.query,
+                    max_pages=max_pages,
+                    max_videos=max_videos,
+                    on_progress=lambda done, total: progress.report("search", done, total),
+                )
+                skipped.extend(browser.skipped_engines)
+                await self._crawl_candidates(client, translator, candidates, req, send, read_page=browser.read, progress=progress)
 
-        # Fill any remaining video slots with videos embedded in the pages we just read
-        known = {c.url for c in candidates}
-        embedded: list[RawCandidate] = []
-        for video in browser.embedded_videos:
-            if len(embedded) + sum(c.type == "video" for c in candidates) >= max_videos:
-                break
-            if video.url not in known:
-                known.add(video.url)
-                embedded.append(video)
-        results += await self._crawl_candidates(client, translator, embedded, req, send)
+            await send({"event": "browsers_closed"})
+
+            # Fill any remaining video slots with videos embedded in the pages we just read
+            known = {c.url for c in candidates}
+            embedded: list[RawCandidate] = []
+            for video in browser.embedded_videos:
+                if len(embedded) + sum(c.type == "video" for c in candidates) >= max_videos:
+                    break
+                if video.url not in known:
+                    known.add(video.url)
+                    embedded.append(video)
+            await self._crawl_candidates(client, translator, embedded, req, send)
+
+        await _unless_enough(_look(), hunt.controls.enough)
+        if hunt.controls.enough.is_set():
+            await send({"event": "browsers_closed"})
         return await self._finish(
-            translator, req, send, session_id, started, queries, results, 1, "", progress, browser.skipped_engines
+            translator, req, send, session_id, started, queries, hunt.ranked(), 1, "", progress, skipped
         )
 
     async def _finish(
@@ -463,6 +626,16 @@ class CrawlEngine:
         progress: ProgressReporter,
         skipped: list[str] | None = None,
     ) -> CrawlResponse:
+        hunt = self.hunt
+        enough = hunt.controls.enough if hunt else asyncio.Event()
+        if hunt:
+            hunt.controls.searching = False
+            await self._draw_map(translator, req, send, last=True)
+            # Pages that speak only of what the user did not want
+            kept = {i for t in hunt.topics if t.id not in hunt.controls.unwanted for i in t.ids}
+            dropped = {i for t in hunt.topics if t.id in hunt.controls.unwanted for i in t.ids} - kept
+            all_results = [r for r in all_results if r.id not in dropped]
+
         # Save in session memory for instant Ask Results follow-up Q&A
         session_memory.save(session_id, all_results)
 
@@ -521,12 +694,13 @@ class CrawlEngine:
                     expanded_queries=expanded,
                     summary=summary,
                     results=all_results,
-                    download_videos=req.download_videos,
+                    download_videos=req.download_videos and not enough.is_set(),
+                    enough=enough,
                     max_video_downloads=req.max_videos,
                     on_video=lambda done, total, part: progress.report("video", done, total, part=part),
                     more_videos=_more_videos,
                     enrich=lambda found, names, folders: enrich_results(
-                        translator.client, self.cfg, found, names, folders, save_code=req.save_code
+                        translator.client, self.cfg, found, names, folders, save_code=req.save_code, enough=enough
                     ),
                     recount=_recount,
                     summary_is_prose=self.cfg.active_llm_provider != "none",
@@ -707,6 +881,20 @@ class CrawlEngine:
             idx += 1
         return candidates
 
+    async def _read(self, client: httpx.AsyncClient, cand: RawCandidate) -> None:
+        """An article to its end; the first page is kept, because the links in it lead further."""
+        hunt = self.hunt
+        if not hunt or cand.extra.get("read"):
+            return
+        try:
+            page = await asyncio.wait_for(read_whole(client, cand, hunt.visitor), READ_SECONDS)
+        except (asyncio.TimeoutError, ValueError, LookupError):
+            return
+        if page:
+            hunt.pages[cand.id] = page
+        if len(cand.snippet) < 220 and (text := beginning(str(cand.extra.get("page_text") or ""))):
+            cand.snippet = text
+
     async def _crawl_candidates(
         self,
         client: httpx.AsyncClient,
@@ -728,6 +916,8 @@ class CrawlEngine:
                     "url": cand.url,
                     "title": cand.title,
                     "wave": cand.wave,
+                    "via": cand.extra.get("via"),
+                    "anchor": cand.extra.get("anchor"),
                 },
             })
 
@@ -757,6 +947,8 @@ class CrawlEngine:
                         enriched = await enrich_github_readme(client, self.cfg, cand)
                     elif cand.type == "video" and cand.source == "youtube.com":
                         enriched = await enrich_youtube_transcript(client, cand)
+                    elif cand.type == "article" and self.hunt:
+                        await self._read(client, cand)
                     elif cand.type in ("article", "forum") and len(cand.snippet) < 220:
                         excerpt = await fetch_page_excerpt(client, cand.url, max_chars=580)
                         if excerpt:
@@ -808,6 +1000,8 @@ class CrawlEngine:
 
                 async with lock:
                     results.append(result)
+                    if self.hunt:
+                        self.hunt.got.append(result)
 
                 await send({
                     "event": "node_captured",
@@ -815,7 +1009,10 @@ class CrawlEngine:
                 })
                 if progress:
                     await progress.report("read", len(results), len(candidates), wave)
+            await self._draw_map(translator, req, send)
 
+        if self.hunt:
+            self.hunt.order += [c.id for c in candidates]
         await asyncio.gather(*(_process(c) for c in candidates))
         # Pages finish in random order; restore the ranking so the best videos are the ones downloaded
         rank = {c.id: i for i, c in enumerate(candidates)}

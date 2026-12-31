@@ -7,6 +7,7 @@ import html as html_lib
 import json
 import logging
 import re
+import time
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,7 +16,8 @@ from typing import Any
 import httpx
 
 from .config import RuntimeConfig
-from .models import CrawlResult
+from .deeper import Page, Visitor, other_parts
+from .models import CrawlResult, RawCandidate
 from .sources.fetcher import DEFAULT_HEADERS
 
 log = logging.getLogger("uvicorn.error")
@@ -25,6 +27,7 @@ MAX_PDF_BYTES = 50 * 1024**2
 MAX_IMAGE_BYTES = 6 * 1024**2
 MAX_HTML_BYTES = 6 * 1024**2
 TOTAL_SECONDS = 60
+HURRY_SECONDS = 6
 
 _INSTALL_RE = re.compile(
     r"^\s*(?:\$\s*)?((?:python3? -m )?pip3? install |uv (?:pip install|add|tool install) |uvx |pipx install |npm (?:install|i) |npx |pnpm add |yarn add |"
@@ -195,7 +198,7 @@ async def _image(client: httpx.AsyncClient, url: str, folder: Path, name: str) -
     return target
 
 
-async def _wikipedia(client: httpx.AsyncClient, r: CrawlResult, host: str) -> None:
+async def _wikipedia(client: httpx.AsyncClient, r: CrawlResult | RawCandidate, host: str) -> None:
     """Wikipedia gives its text through an interface of its own and asks programs to use it."""
     title = urllib.parse.unquote(urllib.parse.urlparse(r.url).path.removeprefix("/wiki/"))
     query = urllib.parse.urlencode({
@@ -213,23 +216,36 @@ async def _wikipedia(client: httpx.AsyncClient, r: CrawlResult, host: str) -> No
         r.extra["page_text"] = re.sub(r"^(=+) *(.+?) *=+$", lambda m: f"{'#' * len(m[1])} {m[2]}", text, flags=re.M)
 
 
-async def _article(client: httpx.AsyncClient, r: CrawlResult, images: Path, name: str) -> None:
-    host = urllib.parse.urlparse(r.url).hostname or ""
+async def read_whole(client: httpx.AsyncClient, item: CrawlResult | RawCandidate, visitor: Visitor, page: Page | None = None) -> Page | None:
+    """Reads an article to its end, all its pages, into item.extra. Returns the first page, for the links in it."""
+    host = urllib.parse.urlparse(item.url).hostname or ""
     if host.endswith(".wikipedia.org"):
-        return await _wikipedia(client, r, host)
-    body, kind = await _download(client, r.url, MAX_HTML_BYTES)
-    if body and "html" in kind:
-        charset = re.search(r"charset=([\w-]+)", kind)
-        try:
-            html = body.decode(charset.group(1) if charset else "utf-8", errors="replace")
-        except LookupError:
-            html = body.decode("utf-8", errors="replace")
-        found = await asyncio.to_thread(read_article, html, r.url)
-        if len(found["text"]) > len(str(r.extra.get("page_text") or "")):
-            r.extra["page_text"] = found["text"]
-        r.extra.update({k: found[k] for k in ("author", "date", "site") if found[k]})
-        if found["image"]:
-            r.extra["image_file"] = await _image(client, urllib.parse.urljoin(r.url, found["image"]), images, name)
+        await _wikipedia(client, item, host)
+        item.extra["read"] = bool(item.extra.get("page_text"))
+        return None
+    page = page or await visitor.open(item.url, MAX_HTML_BYTES)
+    if not page:
+        return None
+    found = await asyncio.to_thread(read_article, page.html, page.url)
+    text, parts = found["text"], 1
+    if len(text) > 200:
+        text, parts = await other_parts(visitor, page, lambda html, url: read_article(html, url)["text"], text)
+    if len(text) > len(str(item.extra.get("page_text") or "")):
+        item.extra["page_text"] = text
+    item.extra.update({k: found[k] for k in ("author", "date", "site") if found[k]})
+    if parts > 1:
+        item.extra["parts"] = parts
+    if found["image"]:
+        item.extra["image"] = urllib.parse.urljoin(page.url, found["image"])
+    item.extra["read"] = True
+    return page
+
+
+async def _article(client: httpx.AsyncClient, r: CrawlResult, images: Path, name: str, visitor: Visitor) -> None:
+    if not r.extra.get("read"):
+        await read_whole(client, r, visitor)
+    if r.extra.get("image"):
+        r.extra["image_file"] = await _image(client, str(r.extra["image"]), images, name)
 
 
 async def _video(client: httpx.AsyncClient, r: CrawlResult, images: Path, name: str) -> None:
@@ -244,9 +260,11 @@ async def enrich_results(
     names: dict[str, str],
     folders: dict[str, Path],
     save_code: bool = True,
+    enough: asyncio.Event | None = None,
 ) -> None:
     """Every find is completed on its own, so one slow or broken site never spoils the rest."""
     limit = asyncio.Semaphore(8)
+    visitor = Visitor(client)
 
     async def _one(r: CrawlResult) -> None:
         async with limit:
@@ -262,14 +280,18 @@ async def enrich_results(
                 elif r.type == "video":
                     await _video(client, r, folders["images"], cover)
                 elif r.type == "article":
-                    await _article(client, r, folders["images"], cover)
+                    await _article(client, r, folders["images"], cover, visitor)
             except Exception as exc:
                 log.warning("Could not complete %s: %s", urllib.parse.urlparse(r.url).hostname, type(exc).__name__)
 
     tasks = [asyncio.create_task(_one(r)) for r in results]
     try:
-        if tasks:
-            await asyncio.wait(tasks, timeout=TOTAL_SECONDS)
+        began = time.monotonic()
+        while (busy := [t for t in tasks if not t.done()]) and time.monotonic() - began < TOTAL_SECONDS:
+            if enough and enough.is_set():  # the user is waiting for the report: only what is almost here
+                await asyncio.wait(busy, timeout=HURRY_SECONDS)
+                break
+            await asyncio.wait(busy, timeout=0.5)
     finally:  # too late, or the user pressed Stop: wait() leaves its tasks running
         for task in tasks:
             task.cancel()

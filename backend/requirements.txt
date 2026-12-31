@@ -12,3 +12,4 @@ curl-cffi>=0.11.0,<0.18.0
 imageio-ffmpeg>=0.6.0
 keyring>=25.0.0
 trafilatura>=2.0.0
+pymorphy3>=2.0.0

@@ -356,13 +356,14 @@ async def export_crawl_to_folder(
     enrich: Callable[[list[CrawlResult], dict[str, str], dict[str, Path]], Awaitable[None]] | None = None,
     recount: Callable[[], str] | None = None,
     summary_is_prose: bool = False,
+    enough: asyncio.Event | None = None,
 ) -> dict[str, Any]:
     """Create a folder with the report page, texts, code, PDFs and optional MP4s.
 
     enrich(results, file names, folders) completes the finds from the network before they are written.
 
     more_videos(missing, sites that failed) is asked for replacements while videos are still missing; they join `results`,
-    and recount() then gives the summary that includes them.
+    and recount() then gives the summary that includes them. Once `enough` is set, no more videos are waited for.
     """
     out_dir = _unique_folder(base_dir, _clean_folder_name(query))
 
@@ -490,14 +491,21 @@ async def export_crawl_to_folder(
         if on_video:
             await on_video(0, goal, 0.0)
         running: set[asyncio.Task[None]] = set()
+        stop = asyncio.create_task((enough or asyncio.Event()).wait())
         try:
-            while True:
+            while not stop.done():
                 # Never start more than are still missing, so the user gets exactly the number they chose
                 while waiting and len(running) < min(MAX_PARALLEL_DOWNLOADS, goal - succeeded):
                     running.add(asyncio.create_task(_download(*waiting.pop(0))))
                 missing = goal - succeeded - len(running)
                 if missing > 0 and not waiting and more_videos and time.monotonic() - last_success < GIVE_UP_SECONDS:
-                    found = await more_videos(missing, sites_down)
+                    asked = asyncio.create_task(more_videos(missing, sites_down))
+                    await asyncio.wait({asked, stop}, return_when=asyncio.FIRST_COMPLETED)
+                    if stop.done():
+                        asked.cancel()
+                        await asyncio.gather(asked, return_exceptions=True)
+                        break
+                    found = asked.result()
                     if not found:
                         more_videos = None
                     for result in found:
@@ -507,13 +515,14 @@ async def export_crawl_to_folder(
                     continue
                 if not running:
                     break
-                done, running = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
-                for task in done:
+                done, _ = await asyncio.wait({*running, stop}, return_when=asyncio.FIRST_COMPLETED)
+                running -= done
+                for task in done - {stop}:
                     task.result()
         finally:
-            for task in running:
+            for task in (stop, *running):
                 task.cancel()
-            await asyncio.gather(*running, return_exceptions=True)
+            await asyncio.gather(stop, *running, return_exceptions=True)
             for leftover in videos_dir.iterdir():
                 if leftover.is_file() and _LEFTOVER_RE.search(leftover.name):
                     leftover.unlink(missing_ok=True)
@@ -537,7 +546,7 @@ async def export_crawl_to_folder(
         "reason": "не открываются из этой сети" if target_lang == "ru" else "cannot be reached from this network",
     }] if skipped else []
 
-    shown = _shown_failures(failures) + silent if succeeded < goal else []
+    shown = _shown_failures(failures) + silent if succeeded < goal and not (enough and enough.is_set()) else []
     page = out_dir / names_of["page"]
     page.write_text(
         report.build(report.Report(

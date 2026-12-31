@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from . import __version__
 from .config import ConfigUpdateRequest, RuntimeConfig, config
-from .engine import CrawlEngine
+from .engine import Controls, CrawlEngine
 from .models import AskRequest, AskResponse, CrawlRequest, CrawlResponse
 from .safety import check_query_safety, effective_safe_search
 from .sources.browser import AGE_GATE_JS, warm_up_video_sites
@@ -124,6 +124,7 @@ async def crawl_ws(ws: WebSocket) -> None:
     await ws.accept()
     engine = CrawlEngine(config)
     current_task: asyncio.Task | None = None
+    controls: Controls | None = None
     answers: set[asyncio.Task] = set()
     last_session_id = ""
 
@@ -146,6 +147,21 @@ async def crawl_ws(ws: WebSocket) -> None:
                 if current_task and not current_task.done():
                     current_task.cancel()
                 await ws.send_json({"event": "cancelled"})
+                continue
+
+            if action == "enough":  # finish now and make the report from what is found
+                if controls and current_task and not current_task.done():
+                    controls.enough.set()
+                    await ws.send_json({"event": "finishing"})
+                continue
+
+            if action in ("dig", "leave"):
+                topic = " ".join(str(payload.get("topic", "")).split())[:80]
+                if controls and topic and current_task and not current_task.done():
+                    if action == "leave":
+                        controls.unwanted.add(str(payload.get("id", ""))[:200])
+                    elif controls.searching and controls.digs.qsize() < 3:
+                        controls.digs.put_nowait(topic)
                 continue
 
             if action == "ping":
@@ -193,9 +209,11 @@ async def crawl_ws(ws: WebSocket) -> None:
                     last_session_id = str(evt["session_id"])
                 await ws.send_json(evt)
 
-            async def _run_crawl() -> None:
+            controls = Controls()
+
+            async def _run_crawl(req: CrawlRequest = req, mine: Controls = controls) -> None:
                 try:
-                    await engine.run(req, emit=_emit)
+                    await engine.run(req, emit=_emit, controls=mine)
                 except asyncio.CancelledError:
                     return
                 except Exception as exc:
