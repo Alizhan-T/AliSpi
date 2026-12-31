@@ -50,7 +50,7 @@ struct KnowledgeGraphView: View {
                     let id = brain.node(at: point, size: geo.size)
                     brain.focus(on: id)
                     selectedResultId = id
-                    if let item = client.results.first(where: { $0.id == id }) { client.focusReading(on: item) }
+                    if let item = client.results.first(where: { $0.id == id }) { client.pickReading(item) }
                 }
                 .overlay(alignment: .topLeading) { hoverCard(in: geo.size) }
                 .onChange(of: geo.size, initial: true) { _, size in brain.resize(to: size) }

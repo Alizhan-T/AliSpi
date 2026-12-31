@@ -14,6 +14,7 @@ from alispi.engine import Controls, CrawlEngine
 from alispi.enrich import read_whole
 from alispi.exporter import export_crawl_to_folder
 from alispi.models import CrawlRequest, CrawlResult, RawCandidate
+from alispi.relevance import tidy_title
 from alispi.translator import TranslatorSynthesizer
 
 FIRST = "https://s.example/post/story"
@@ -223,3 +224,7 @@ def test_enough_does_not_wait_for_videos(monkeypatch, tmp_path):
 
 def test_addresses_of_one_page_look_the_same():
     assert same_page("https://www.s.example/a/#x") == same_page("https://s.example/a")
+
+
+def test_invisible_letters_leave_titles():
+    assert tidy_title("Чёрные дыры \u2800\u3164\u200b как они образуются") == "Чёрные дыры как они образуются"

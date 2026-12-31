@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+- **Live Reader:** the spider walks over the real words of the page and they rise under its feet. Before, it only drew a frame in an empty place.
+- The reader shows more of the page and, below it, everything read so far. Click a page to read it.
+- Each page stays on screen long enough to be followed.
+- Invisible letters no longer leave holes in titles.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
+
 ## 0.5.0
 
 **The spider goes deeper**

@@ -21,7 +21,7 @@ from .deeper import MAX_PAGES, Knowledge, Link, Page, Visitor, beginning, follow
 from .enrich import enrich_results, read_whole
 from .exporter import export_crawl_to_folder, site_of
 from .models import AskResponse, CrawlRequest, CrawlResponse, CrawlResult, RawCandidate, TargetLang
-from .relevance import detect_lang, is_relevant, resolve_languages, score, subject
+from .relevance import detect_lang, in_language, is_relevant, resolve_languages, score, subject
 from .safety import SafetyVerdict, check_query_safety, effective_safe_search, is_safe_candidate
 from .sources.browser import BrowserSession
 from .sources.fetcher import fetch_page_excerpt, fetch_page_videos, refuse_local, silent_hosts
@@ -983,6 +983,12 @@ class CrawlEngine:
                     )
                     extra["timestamps"] = list(translated_ts)
 
+                # The reader shows the text itself where it can be read as it is, and the translated description elsewhere
+                excerpt = (t_snippet or enriched.snippet)[:520]
+                own = beginning(str(extra.get("page_text") or "")[:8000], 1100)
+                if len(own) > len(excerpt) and in_language(own, req.target_lang):
+                    excerpt = own
+
                 # Emit live reading snippet + highlights so the Live Reader spider can highlight lines!
                 await send({
                     "event": "node_reading",
@@ -990,7 +996,7 @@ class CrawlEngine:
                     "source": enriched.source,
                     "lang": enriched.lang,
                     "title": t_title or enriched.title,
-                    "excerpt": (t_snippet or enriched.snippet)[:520],
+                    "excerpt": excerpt,
                     "highlights": highlights,
                     "wave": enriched.wave,
                 })

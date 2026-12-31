@@ -30,7 +30,7 @@ _CAMEL_NAMES = re.compile(r"(?:You|Tik|Git|Linked|Java|Open|Chat|Face|Whats|Stac
 
 def tidy_title(title: str) -> str:
     """The metasearch sometimes glues several titles of one page together: keep the first and a sensible length."""
-    title = re.sub(r"\s+", " ", title).strip()
+    title = re.sub(r"[\s\u00ad\u115f\u1160\u200b-\u200f\u2060-\u2064\u2800\u3164\ufeff\uffa0]+", " ", title).strip()  # sites use invisible letters to stand out
     title = re.sub(r"\s+[-–—|]\s+(?:смотреть (?:видео )?онлайн|смотреть видео)\b.*$", "", title, flags=re.I)
     title = _AFTER_SITE.sub(r"\1", title)
     if len(title) > 90:

@@ -106,7 +106,7 @@ struct HUDView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        LiveReaderView(client: client, targetLang: targetLang)
+                        LiveReaderView(client: client, engine: engine, targetLang: targetLang)
                             .frame(width: 390)
                             .frame(maxHeight: .infinity)
                     }

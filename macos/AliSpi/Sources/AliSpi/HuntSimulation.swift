@@ -398,12 +398,11 @@ final class HuntSimulation: ObservableObject {
                 Silk.thread(context: &layer, from: PredSpiderRig.l2w(scout.pos, scout.heading, -27 * scout.scale, 0), to: CGPoint(x: word.midX, y: word.midY), sag: 3, color: style.accent.opacity(0.8), edge: edge.opacity(0.55), width: 1.1)
             }
             if visible {
-                scout.drawWords(context: &layer, style: style, onLight: pageIsLight) { k in
-                    if let ready = cuts[k] { return ready }
-                    guard let picture, scout.footholds.indices.contains(k) else { return nil }
-                    let made = picture.cut(scout.footholds[k].rect.offsetBy(dx: -vp.minX, dy: -vp.minY).insetBy(dx: -4, dy: -2))
-                    cuts[k] = made
-                    return made
+                scout.drawWords(context: &layer, style: style, onLight: pageIsLight) { k, word, box in
+                    if cuts[k] == nil, let picture, scout.footholds.indices.contains(k) {
+                        cuts[k] = picture.cut(scout.footholds[k].rect.offsetBy(dx: -vp.minX, dy: -vp.minY).insetBy(dx: -4, dy: -2))
+                    }
+                    if let piece = cuts[k] { word.draw(Image(decorative: piece, scale: 1), in: box) }
                 }
             }
         }

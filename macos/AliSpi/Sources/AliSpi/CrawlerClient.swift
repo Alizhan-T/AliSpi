@@ -34,6 +34,9 @@ final class CrawlerClient: ObservableObject {
     /// The search itself is on; afterwards the finds are saved and new topics cannot be dug into
     var isSearching: Bool { isCrawling && !isFinishing && ["search", "read", "deeper"].contains(progress?.stage ?? "search") }
     @Published var activeReading: LiveReadingSnapshot? = nil
+    /// The page the user picked: it stays on screen while the spider goes on
+    private(set) var pickedReading: String?
+    private var readings: [String: String] = [:]  // the longer text of each page, for the reader
     @Published var summary: String = ""
     @Published var lastAskAnswer: AskAnswerPayload? = nil
     @Published var isAsking: Bool = false
@@ -215,13 +218,33 @@ final class CrawlerClient: ObservableObject {
         ])
     }
 
+    /// What the reader shows of a page: the beginning of its text where there is one, otherwise the description.
+    func text(of item: CrawlResultItem) -> String {
+        let read = readings[item.id] ?? ""
+        return read.count > item.translatedSnippet.count ? read : item.translatedSnippet
+    }
+
+    var queryStems: [String] { Self.stems(of: Array(expandedQueries.values) + [currentQuery]) }
+
+    /// Beginnings of the query's words, so that other forms of a word count too.
+    private static func stems(of queries: [String]) -> [String] {
+        let common: Set<String> = ["что", "как", "это", "про", "для", "или", "где", "статьи", "видео", "найди", "what", "how", "the", "and", "for", "with", "about", "from", "video", "articles", "github"]
+        let words = queries.flatMap { $0.lowercased().replacingOccurrences(of: "ё", with: "е").split { !$0.isLetter && !$0.isNumber }.map(String.init) }.filter { $0.count > 2 && !common.contains($0) }
+        return Array(Set(words.map { $0.count > 6 ? String($0.dropLast(3)) : $0.count > 4 ? String($0.dropLast(1)) : $0 }))
+    }
+
+    func pickReading(_ item: CrawlResultItem) {
+        pickedReading = item.id
+        focusReading(on: item)
+    }
+
     func focusReading(on item: CrawlResultItem) {
         activeReading = LiveReadingSnapshot(
             id: item.id,
             source: item.source,
             lang: item.originalLang,
             title: item.translatedTitle,
-            excerpt: item.translatedSnippet,
+            excerpt: text(of: item),
             highlights: item.highlights ?? [],
             wave: item.wave ?? 1,
             url: item.url
@@ -230,6 +253,8 @@ final class CrawlerClient: ObservableObject {
 
     private func forgetTopics() {
         topics.removeAll()
+        readings.removeAll()
+        pickedReading = nil
         dug.removeAll()
         left.removeAll()
         isFinishing = false
@@ -429,6 +454,7 @@ final class CrawlerClient: ObservableObject {
             let lang = dict["lang"] as? String ?? "EN"
             let title = dict["title"] as? String ?? ""
             let excerpt = dict["excerpt"] as? String ?? ""
+            readings[id] = excerpt
             let highlights = dict["highlights"] as? [String] ?? []
             let wave = dict["wave"] as? Int ?? 1
             let resolvedURL = (dict["url"] as? String)

@@ -51,7 +51,7 @@
 
 | «Охота»: паук читает настоящие страницы | Отчёт, которым заканчивается каждый поиск |
 | :---: | :---: |
-| <img src="docs/media/hunt.png" alt="Паук стоит на словах страницы о фотосинтезе" width="460" /> | <img src="docs/media/report.png" alt="Страница отчёта: главное с источниками" width="460" /> |
+| <img src="docs/media/hunt.png" alt="Паук тащит абзац страницы о чёрных дырах на карту тем" width="460" /> | <img src="docs/media/report.png" alt="Страница отчёта: главное с источниками" width="460" /> |
 | **Граф и «Живое чтение»** | **Параметры** |
 | <img src="docs/media/graph-and-reader.png" alt="Граф и живое чтение" width="460" /> | <img src="docs/media/options-popover.png" alt="Панель параметров" width="460" /> |
 

@@ -851,7 +851,7 @@ struct LiveHuntSplitView: View {
 
     /// The next passage; after a few of them, a link that leads on, the way the search itself went.
     private func aimAtNextBlock() {
-        webController.queryStems = Self.stems(of: Array(client.expandedQueries.values) + [client.currentQuery])
+        webController.queryStems = client.queryStems
         webController.onWords = { sim.setWords($0, picture: $1) }
         webController.onMoved = {
             webController.measureActiveBlock { rect in
@@ -900,13 +900,6 @@ struct LiveHuntSplitView: View {
             guard client.isCrawling else { return sim.rest() }  // everything has been shown
         }
         if let next = tabs.first(where: { !visited.contains($0.id) }) { openTab(next, triggerSpiderEntry: true) } else { sim.setTarget(nil) }
-    }
-
-    /// Beginnings of the query's words, so that other forms of a word count too.
-    private static func stems(of queries: [String]) -> [String] {
-        let common: Set<String> = ["что", "как", "это", "про", "для", "или", "где", "статьи", "видео", "найди", "what", "how", "the", "and", "for", "with", "about", "from", "video", "articles", "github"]
-        let words = queries.flatMap { $0.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }.filter { $0.count > 2 && !common.contains($0) }
-        return Array(Set(words.map { $0.count > 6 ? String($0.dropLast(3)) : $0.count > 4 ? String($0.dropLast(1)) : $0 }))
     }
 
     /// Moves on from pages that do not open or have nothing to read, and from those that take too long.
@@ -1339,7 +1332,7 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
                 if (!r || r.top < top || r.bottom > bottom || r.width < 8 || r.height > 60) continue;
                 const over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
                 if (!over || !(block.contains(over) || over.contains(block))) continue;  // under a pop-up
-                const word = m[0].toLowerCase();
+                const word = m[0].toLowerCase().replaceAll('ё', 'е');
                 out.push(r.left, r.top, r.width, r.height, stems.some(s => word.startsWith(s)) ? 1 : 0);
                 if (out.length > 3500) return out;
               }

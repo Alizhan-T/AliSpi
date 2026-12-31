@@ -264,7 +264,7 @@ extension PredSpiderRig {
     }
 
     /// The words the spider stands on rise from the page; words from the query rise higher and turn red at the edge.
-    func drawWords(context: inout GraphicsContext, style: SpiderStyle, onLight: Bool, cut: (Int) -> CGImage?) {
+    func drawWords(context: inout GraphicsContext, style: SpiderStyle, onLight: Bool, paint: (Int, inout GraphicsContext, CGRect) -> Void) {
         for (k, state) in risen.sorted(by: { $0.key < $1.key }) where footholds.indices.contains(k) {
             let word = footholds[k]
             let up = min(1.25, state.height)
@@ -276,11 +276,9 @@ extension PredSpiderRig {
                 layer.addFilter(.shadow(color: .black.opacity(0.34 * Double(min(1, up))), radius: 7 * up, y: 3 * up))
                 layer.fill(shape, with: .color(onLight ? .white : Color(red: 0.10, green: 0.11, blue: 0.15)))
             }
-            if let picture = cut(k) {
-                context.drawLayer { layer in
-                    layer.clip(to: shape)
-                    layer.draw(Image(decorative: picture, scale: 1), in: box)
-                }
+            context.drawLayer { layer in
+                layer.clip(to: shape)
+                paint(k, &layer, box)
             }
             let color = word.wanted ? style.accent : style.line(onLight: onLight).opacity(0.75)
             context.stroke(shape, with: .color(color.opacity(Double(min(1, up)))), lineWidth: word.wanted ? 1.6 : 1.0)
