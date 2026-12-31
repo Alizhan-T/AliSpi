@@ -871,6 +871,7 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
     var onWords: (([Foothold]) -> Void)?  // words around the passage being read, for the spider to stand on
     private var wordsScroll: Double = 0
     private var isHumanCheck = false  // nothing on this page is marked or counted
+    private var checkSince: [String: Date] = [:]  // such pages reload themselves, the wait must not start over
     var ageGateScript: (() -> String)?  // empty unless the user has confirmed being an adult
     private var ageAnswers: [String: Int] = [:]
 
@@ -1096,7 +1097,10 @@ private final class LiveWebBrowserController: NSObject, ObservableObject, WKNavi
                 return
             }
             self.isHumanCheck = true
-            try? await Task.sleep(nanoseconds: 2_500_000_000)  // some checks let the page through by themselves
+            let since = self.checkSince[page.host ?? "", default: Date()]
+            self.checkSince[page.host ?? ""] = since
+            let left = 2.5 - Date().timeIntervalSince(since)  // some checks let the page through by themselves
+            if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
             guard self.webView.url == page, self.isHumanCheck else { return }
             self.isHumanCheck = false
             if (try? await self.webView.evaluateJavaScript(js)) as? Bool == true {

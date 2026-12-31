@@ -39,6 +39,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupOverlayWindow()
         setupMainWindow()
         setupMenuBar()
+        NotificationCenter.default.addObserver(forName: TargetLang.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.setupMainMenu()
+                self?.fillStatusMenu()
+            }
+        }
 
         showMainWindow()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -67,43 +73,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // App Menu
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "О программе AliSpi", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
+        appMenu.addItem(NSMenuItem(title: say("О программе AliSpi", "About AliSpi"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Скрыть AliSpi", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: say("Скрыть AliSpi", "Hide AliSpi"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "Выход из AliSpi", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: say("Выход из AliSpi", "Quit AliSpi"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         // Edit Menu (enables Cmd+C, Cmd+V, Cmd+X, Cmd+A, Cmd+Z inside search fields!)
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Правка")
-        editMenu.addItem(NSMenuItem(title: "Отменить", action: Selector(("undo:")), keyEquivalent: "z"))
-        editMenu.addItem(NSMenuItem(title: "Повторить", action: Selector(("redo:")), keyEquivalent: "Z"))
+        let editMenu = NSMenu(title: say("Правка", "Edit"))
+        editMenu.addItem(NSMenuItem(title: say("Отменить", "Undo"), action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: say("Повторить", "Redo"), action: Selector(("redo:")), keyEquivalent: "Z"))
         editMenu.addItem(.separator())
-        editMenu.addItem(NSMenuItem(title: "Вырезать", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "Скопировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem(title: "Выбрать все", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenu.addItem(NSMenuItem(title: say("Вырезать", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: say("Скопировать", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: say("Вставить", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: say("Выбрать все", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
         // Spider Menu: the menu bar icon has the same items, but its shortcuts work only while that menu is open
         let spiderMenuItem = NSMenuItem()
-        let spiderMenu = NSMenu(title: "Паук")
+        let spiderMenu = NSMenu(title: say("Паук", "Spider"))
         spiderItems().forEach(spiderMenu.addItem)
         spiderMenuItem.submenu = spiderMenu
         mainMenu.addItem(spiderMenuItem)
 
         // Window Menu
         let windowMenuItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "Окно")
-        windowMenu.addItem(NSMenuItem(title: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
-        windowMenu.addItem(NSMenuItem(title: "Изменить масштаб", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
-        let fullScreen = NSMenuItem(title: "Во весь экран", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        let windowMenu = NSMenu(title: say("Окно", "Window"))
+        windowMenu.addItem(NSMenuItem(title: say("Свернуть", "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowMenu.addItem(NSMenuItem(title: say("Изменить масштаб", "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+        let fullScreen = NSMenuItem(title: say("Во весь экран", "Enter Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.command, .control]
         windowMenu.addItem(fullScreen)
-        windowMenu.addItem(NSMenuItem(title: "Закрыть", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenu.addItem(NSMenuItem(title: say("Закрыть", "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)
 
@@ -233,16 +239,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !isCompact && frameBeforeFullScreen == nil { mainWindow.saveFrame(usingName: Self.frameName) }
     }
 
+    private func say(_ ru: String, _ en: String) -> String { TargetLang.saved == .ru ? ru : en }
+
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: "ant.fill", accessibilityDescription: "AliSpi")
         }
+        fillStatusMenu()
+    }
 
+    private func fillStatusMenu() {
         let menu = NSMenu()
         spiderItems().forEach(menu.addItem)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Выход из AliSpi", action: #selector(quitApp), keyEquivalent: "q")
+        let quit = NSMenuItem(title: say("Выход из AliSpi", "Quit AliSpi"), action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         statusItem.menu = menu
@@ -250,9 +261,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func spiderItems() -> [NSMenuItem] {
         let items = [
-            NSMenuItem(title: "Показать / скрыть AliSpi", action: #selector(toggleHUD), keyEquivalent: "k"),
-            NSMenuItem(title: "Вкл / выкл паука поверх экрана", action: #selector(toggleOverlay), keyEquivalent: "o"),
-            NSMenuItem(title: "Остановить поиск и вернуть паука", action: #selector(recallSpider), keyEquivalent: "r"),
+            NSMenuItem(title: say("Показать / скрыть AliSpi", "Show / Hide AliSpi"), action: #selector(toggleHUD), keyEquivalent: "k"),
+            NSMenuItem(title: say("Вкл / выкл паука поверх экрана", "Turn the Desktop Spider On / Off"), action: #selector(toggleOverlay), keyEquivalent: "o"),
+            NSMenuItem(title: say("Остановить поиск и вернуть паука", "Stop the Search and Recall the Spider"), action: #selector(recallSpider), keyEquivalent: "r"),
         ]
         items.forEach { $0.target = self }
         return items

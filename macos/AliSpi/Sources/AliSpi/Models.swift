@@ -35,6 +35,12 @@ enum SourceType: String, Codable, CaseIterable, Hashable {
 enum TargetLang: String, Codable, CaseIterable {
     case ru
     case en
+
+    static let key = "targetLang"
+    static let changed = Notification.Name("AliSpiLanguageChanged")
+    /// Before the first choice: Russian where the Mac speaks Russian or Kazakh, English for the rest
+    static let initial: TargetLang = ["ru", "kk"].contains { Locale.preferredLanguages.first?.hasPrefix($0) == true } ? .ru : .en
+    static var saved: TargetLang { UserDefaults.standard.string(forKey: key).flatMap(TargetLang.init(rawValue:)) ?? initial }
 }
 
 enum HUDViewMode: String, CaseIterable {

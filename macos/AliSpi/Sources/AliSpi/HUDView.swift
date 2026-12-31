@@ -9,9 +9,7 @@ struct HUDView: View {
 
     @State private var query: String = ""
     @State private var askInput: String = ""
-    /// Remembered between launches; at first Russian for those whose Mac speaks Russian or Kazakh, English for the rest
-    @AppStorage("targetLang") private var targetLang: TargetLang =
-        ["ru", "kk"].contains { Locale.preferredLanguages.first?.hasPrefix($0) == true } ? .ru : .en
+    @AppStorage(TargetLang.key) private var targetLang: TargetLang = .initial
     @State private var viewMode: HUDViewMode = .hunt
     @State private var deepResearch: Bool = false
     @AppStorage("browserMode") private var browserMode: Bool = true
@@ -43,11 +41,13 @@ struct HUDView: View {
     private let langs6 = ["EN", "ZH", "JA", "DE", "KO", "RU"]
     private let langs10 = ["EN", "ZH", "JA", "DE", "KO", "RU", "FR", "ES", "PT", "IT"]
 
-    private let presets: [(label: String, query: String)] = [
-        ("Swift Metal", "Swift Metal particle compute shader tutorial"),
-        ("AI краулеры", "open source AI web crawler LLM Python"),
-        ("Elden Ring гайд", "Elden Ring complete walkthrough guide")
-    ]
+    private var presets: [(label: String, query: String)] {
+        [
+            ("Swift Metal", "Swift Metal particle compute shader tutorial"),
+            (targetLang == .ru ? "AI краулеры" : "AI crawlers", "open source AI web crawler LLM Python"),
+            (targetLang == .ru ? "Elden Ring гайд" : "Elden Ring guide", "Elden Ring complete walkthrough guide"),
+        ]
+    }
 
     var filteredResults: [CrawlResultItem] {
         guard let filter = activeFilter else { return client.results }
@@ -146,6 +146,7 @@ struct HUDView: View {
         }
         .defaultFocus($searchFocused, true)  // ready to type; otherwise macOS outlines the first button
         .onChange(of: viewMode) { _, mode in onCompactChange(mode == .compact) }
+        .onChange(of: targetLang) { NotificationCenter.default.post(name: TargetLang.changed, object: nil) }
         .onChange(of: client.browsersOpen) { _, open in
             if !open { restoreModeAfterBrowserSearch() }
         }
