@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - The chosen language is kept between launches. The first time, AliSpi follows the language of the Mac.
 - Menus, examples, statuses and the API key window are in English too when English is chosen.
@@ -8,6 +8,8 @@
 - The counter in the Hunt view includes the passage being marked right now, and a page opened again is not counted twice.
 - The summary counts the videos that were found while saving.
 - More titles glued together from several search results are cut to the first one.
+
+> Not notarized by Apple: on first launch allow it in **System Settings → Privacy & Security → Open Anyway**.
 
 ## 0.4.1
 
